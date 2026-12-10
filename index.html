@@ -64,7 +64,7 @@ const MAX_SPAWN_CHANCE = 0.85;   // cap for the growing block-spawn chance
 const START_ROWS     = 4;        // rows of blocks at the start of a run
 const TARGET_ROWS    = 8;        // occupied-row level the game tries to maintain
 const MAX_EXTRA_ROWS = 3;        // most catch-up rows a single round can add
-const VERSION        = "1.2.0";  // shown in the HUD so deployed updates are visible
+const VERSION        = "1.3.0";  // shown in the HUD so deployed updates are visible
 const BALL_LIFETIME  = 10;       // seconds before a ball dies of old age
 const BALL_IDLE_TIME = 4;        // on a hit, idle timer resets to max(remaining, this)
 const BALL_IDLE_FIRST = 7;       // idle timer a freshly shot ball starts with
@@ -97,6 +97,7 @@ resize();
 const GRID_X   = (W - COLS * CELL_W) / 2;
 const GRID_Y   = 70;              // top of the grid area
 const LAUNCH_Y = H - 80;          // the launch / collect line
+const ENDROUND_BTN = { x: W / 2 - 85, y: LAUNCH_Y + 8, w: 170, h: 30 };
 const WALL_L   = GRID_X;
 const WALL_R   = GRID_X + COLS * CELL_W;
 
@@ -328,10 +329,11 @@ function moveBall(ball, dt) {
       beep(880, 0.15, 0.12, "triangle");
       for (let k = 0; k < BONUS_BALLS; k++) {
         if (balls.length >= MAX_BALLS) break;
-        const a = (k / BONUS_BALLS) * Math.PI * 2;
+        // offset by half a step so no ball flies exactly horizontally
+        const a = (k / BONUS_BALLS) * Math.PI * 2 + Math.PI / (BONUS_BALLS * 2);
         balls.push({ x: t.x, y: t.y,
                      vx: Math.cos(a) * BALL_SPEED, vy: Math.sin(a) * BALL_SPEED,
-                     age: 0, idleLeft: BALL_IDLE_FIRST, temp: true });
+                     age: 0, idleLeft: BALL_IDLE_TIME, temp: true });
       }
     }
   }
@@ -552,12 +554,19 @@ function draw() {
   }
   ctx.globalAlpha = 1;
 
-  // stall hint: nothing has been hit for a while
+  // stall hint: nothing has been hit for a while -> tappable button
   if (phase === "flying" && balls.length > 0 && time - lastEventTime > STALL_TIMEOUT) {
-    ctx.fillStyle = "rgba(255,255,255,0.6)";
+    const b = ENDROUND_BTN;
+    ctx.fillStyle = "rgba(255,255,255,0.1)";
+    ctx.beginPath();
+    ctx.roundRect(b.x, b.y, b.w, b.h, 8);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,0.35)";
+    ctx.stroke();
+    ctx.fillStyle = "rgba(255,255,255,0.85)";
     ctx.font = "14px system-ui";
     ctx.textAlign = "center";
-    ctx.fillText("Press 'P' to end round", W / 2, LAUNCH_Y + 26);
+    ctx.fillText("End round (P)", b.x + b.w / 2, b.y + b.h / 2 + 5);
   }
 
   // board-cleared celebration
@@ -607,6 +616,15 @@ let sliderPointer = null, aimPointer = null;
 canvas.addEventListener("pointerdown", e => {
   unlockAudio();
   if (phase === "over") { reset(); return; }
+  // "End round" button (touch equivalent of the P key)
+  if (phase === "flying") {
+    const p = pointerPos(e);
+    if (p.x >= ENDROUND_BTN.x && p.x <= ENDROUND_BTN.x + ENDROUND_BTN.w &&
+        p.y >= ENDROUND_BTN.y && p.y <= ENDROUND_BTN.y + ENDROUND_BTN.h) {
+      endRoundEarly();
+      return;
+    }
+  }
   const p = pointerPos(e);
   if (phase === "aiming" && p.y > LAUNCH_Y - 12) {
     sliderPointer = e.pointerId;
