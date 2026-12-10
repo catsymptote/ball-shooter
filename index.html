@@ -64,15 +64,35 @@ const MAX_SPAWN_CHANCE = 0.85;   // cap for the growing block-spawn chance
 const START_ROWS     = 4;        // rows of blocks at the start of a run
 const TARGET_ROWS    = 8;        // occupied-row level the game tries to maintain
 const MAX_EXTRA_ROWS = 3;        // most catch-up rows a single round can add
-const VERSION        = "1.1.0";  // shown in the HUD so deployed updates are visible
+const VERSION        = "1.2.0";  // shown in the HUD so deployed updates are visible
 const BALL_LIFETIME  = 10;       // seconds before a ball dies of old age
 const BALL_IDLE_TIME = 4;        // on a hit, idle timer resets to max(remaining, this)
 const BALL_IDLE_FIRST = 7;       // idle timer a freshly shot ball starts with
 // =========================================================================
 
+const VIEW_W = 480, VIEW_H = 640;        // logical game coordinates (all game code uses these)
+const W = VIEW_W, H = VIEW_H;
 const canvas = document.getElementById("game");
 const ctx    = canvas.getContext("2d");
-const W = canvas.width, H = canvas.height;
+let viewScale = 1;
+
+// Render at full device resolution: the backing store is sized to the CSS
+// size times devicePixelRatio, and everything is drawn through a transform,
+// so game logic stays in clean 480x640 coordinates.
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  const availW = window.innerWidth, availH = window.innerHeight;
+  const cssW = Math.min(availW, availH * VIEW_W / VIEW_H);
+  const cssH = cssW * VIEW_H / VIEW_W;
+  canvas.style.width  = cssW + "px";
+  canvas.style.height = cssH + "px";
+  canvas.width  = Math.round(cssW * dpr);
+  canvas.height = Math.round(cssH * dpr);
+  viewScale = canvas.width / VIEW_W;
+}
+window.addEventListener("resize", resize);
+window.addEventListener("orientationchange", resize);
+resize();
 
 const GRID_X   = (W - COLS * CELL_W) / 2;
 const GRID_Y   = 70;              // top of the grid area
@@ -122,9 +142,25 @@ function blockRect(b) {
 
 // ------------------------------- audio -----------------------------------
 let audioCtx = null;
-function beep(freq, dur = 0.05, vol = 0.08, type = "square") {
+
+// iOS only permits audio after a user gesture "unlocks" it: the context must
+// be created/resumed inside the gesture handler itself, and a silent buffer
+// played through it. Called from pointerdown/keydown.
+function unlockAudio() {
   try {
     if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    const src = audioCtx.createBufferSource();
+    src.buffer = audioCtx.createBuffer(1, 1, 22050);   // 1 silent sample
+    src.connect(audioCtx.destination);
+    src.start(0);
+  } catch (e) { /* audio unavailable - ignore */ }
+}
+
+function beep(freq, dur = 0.05, vol = 0.08, type = "square") {
+  try {
+    if (!audioCtx) return;              // not unlocked yet - stay silent
+    if (audioCtx.state === "suspended") audioCtx.resume();
     const o = audioCtx.createOscillator(), g = audioCtx.createGain();
     o.type = type; o.frequency.value = freq;
     g.gain.setValueAtTime(vol, audioCtx.currentTime);
@@ -410,6 +446,7 @@ function drawAimPreview() {
 }
 
 function draw() {
+  ctx.setTransform(viewScale, 0, 0, viewScale, 0, 0);
   ctx.clearRect(0, 0, W, H);
 
   // HUD
@@ -568,6 +605,7 @@ function clampLaunchX(x) {
 let sliderPointer = null, aimPointer = null;
 
 canvas.addEventListener("pointerdown", e => {
+  unlockAudio();
   if (phase === "over") { reset(); return; }
   const p = pointerPos(e);
   if (phase === "aiming" && p.y > LAUNCH_Y - 12) {
@@ -602,6 +640,7 @@ canvas.addEventListener("pointercancel", () => {
 const heldKeys = new Set();
 
 window.addEventListener("keydown", e => {
+  unlockAudio();
   if (e.key === "p" || e.key === "P") {
     if (phase === "flying") endRoundEarly();
   } else if (e.key === "r" || e.key === "R") {
