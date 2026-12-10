@@ -64,6 +64,7 @@ const MAX_SPAWN_CHANCE = 0.85;   // cap for the growing block-spawn chance
 const START_ROWS     = 4;        // rows of blocks at the start of a run
 const TARGET_ROWS    = 8;        // occupied-row level the game tries to maintain
 const MAX_EXTRA_ROWS = 3;        // most catch-up rows a single round can add
+const VERSION        = "1.1.0";  // shown in the HUD so deployed updates are visible
 const BALL_LIFETIME  = 10;       // seconds before a ball dies of old age
 const BALL_IDLE_TIME = 4;        // on a hit, idle timer resets to max(remaining, this)
 const BALL_IDLE_FIRST = 7;       // idle timer a freshly shot ball starts with
@@ -420,6 +421,10 @@ function draw() {
   ctx.fillText(`Round ${round}`, W / 2, 28);
   ctx.textAlign = "right";
   ctx.fillText(`Score: ${score}`, W - 16, 28);
+  ctx.fillStyle = "#667";
+  ctx.font = "11px system-ui";
+  ctx.fillText(`v${VERSION}`, W - 16, 44);
+  ctx.fillStyle = "#eee";
 
   // launch line
   ctx.strokeStyle = "rgba(255,255,255,0.25)";
