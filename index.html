@@ -25,6 +25,35 @@
     overflow: hidden;
     overscroll-behavior: none;
   }
+  #wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+  }
+  #bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: #99a;
+    font-size: 13px;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  #bar button {
+    background: #22222e;
+    color: #ccc;
+    border: 1px solid #333;
+    border-radius: 6px;
+    font-size: 16px;
+    line-height: 1;
+    padding: 4px 10px;
+    cursor: pointer;
+  }
+  #bar input[type=range] {
+    width: 120px;
+    accent-color: #7df;
+  }
   canvas {
     background: #181824;
     border-radius: 8px;
@@ -42,7 +71,15 @@
 </style>
 </head>
 <body>
-<canvas id="game" width="480" height="640"></canvas>
+<div id="wrap">
+  <div id="bar">
+    <button id="muteBtn" title="Toggle sound">🔊</button>
+    <input id="volSlider" type="range" min="0" max="100" value="70">
+    <span id="volLabel">70%</span>
+    <!-- future controls go here -->
+  </div>
+  <canvas id="game" width="480" height="640"></canvas>
+</div>
 <script>
 "use strict";
 
@@ -64,7 +101,8 @@ const MAX_SPAWN_CHANCE = 0.85;   // cap for the growing block-spawn chance
 const START_ROWS     = 4;        // rows of blocks at the start of a run
 const TARGET_ROWS    = 8;        // occupied-row level the game tries to maintain
 const MAX_EXTRA_ROWS = 3;        // most catch-up rows a single round can add
-const VERSION        = "1.3.0";  // shown in the HUD so deployed updates are visible
+const HP_GROWTH      = 1.6;      // block HP added per round (was 1.1)
+const VERSION        = "1.4.0";  // shown in the HUD so deployed updates are visible
 const BALL_LIFETIME  = 10;       // seconds before a ball dies of old age
 const BALL_IDLE_TIME = 4;        // on a hit, idle timer resets to max(remaining, this)
 const BALL_IDLE_FIRST = 7;       // idle timer a freshly shot ball starts with
@@ -81,7 +119,9 @@ let viewScale = 1;
 // so game logic stays in clean 480x640 coordinates.
 function resize() {
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
-  const availW = window.innerWidth, availH = window.innerHeight;
+  const bar = document.getElementById("bar");
+  const barH = bar ? bar.offsetHeight + 6 : 0;      // + flex gap
+  const availW = window.innerWidth, availH = window.innerHeight - barH;
   const cssW = Math.min(availW, availH * VIEW_W / VIEW_H);
   const cssH = cssW * VIEW_H / VIEW_W;
   canvas.style.width  = cssW + "px";
@@ -122,18 +162,20 @@ function reset() {
 }
 
 // ------------------------------ spawning ---------------------------------
+function newBlock(col, row) {
+  return { col, row, hp: Math.max(1, Math.round(round * HP_GROWTH + Math.random() * 2)) };
+}
+
 function spawnRow(row) {
   // spawn chance creeps up as the game goes on
   const chance = Math.min(MAX_SPAWN_CHANCE, ROW_SPAWN_CHANCE + round * 0.015);
   for (let c = 0; c < COLS; c++) {
     if (Math.random() > chance) continue;
-    const hp = Math.max(1, Math.round(round * 1.1 + Math.random() * 2));
-    blocks.push({ col: c, row, hp });
+    blocks.push(newBlock(c, row));
   }
   // never leave a new row empty
   if (!blocks.some(b => b.row === row)) {
-    const hp = Math.max(1, Math.round(round * 1.1 + Math.random() * 2));
-    blocks.push({ col: Math.floor(Math.random() * COLS), row, hp });
+    blocks.push(newBlock(Math.floor(Math.random() * COLS), row));
   }
 }
 
@@ -151,6 +193,9 @@ function unlockAudio() {
   try {
     if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
     if (audioCtx.state === "suspended") audioCtx.resume();
+    // opt out of the iOS silent switch: "playback" behaves like a music app
+    // (plays in silent mode, follows media volume). Safari 16.4+.
+    try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch (e) {}
     const src = audioCtx.createBufferSource();
     src.buffer = audioCtx.createBuffer(1, 1, 22050);   // 1 silent sample
     src.connect(audioCtx.destination);
@@ -158,18 +203,56 @@ function unlockAudio() {
   } catch (e) { /* audio unavailable - ignore */ }
 }
 
+// persisted user preferences
+const settings = { sound: true, volume: 0.7 };
+try {
+  settings.sound  = localStorage.getItem("bs_sound") !== "0";
+  settings.volume = Math.min(1, Math.max(0, parseFloat(localStorage.getItem("bs_vol")) || 0.7));
+} catch (e) { /* storage unavailable - defaults */ }
+
 function beep(freq, dur = 0.05, vol = 0.08, type = "square") {
   try {
-    if (!audioCtx) return;              // not unlocked yet - stay silent
+    if (!settings.sound || !audioCtx) return;
     if (audioCtx.state === "suspended") audioCtx.resume();
     const o = audioCtx.createOscillator(), g = audioCtx.createGain();
     o.type = type; o.frequency.value = freq;
-    g.gain.setValueAtTime(vol, audioCtx.currentTime);
+    g.gain.setValueAtTime(vol * settings.volume, audioCtx.currentTime);
     g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
     o.connect(g).connect(audioCtx.destination);
     o.start(); o.stop(audioCtx.currentTime + dur);
   } catch (e) { /* audio unavailable - ignore */ }
 }
+
+// ------------------------------- top bar ---------------------------------
+const muteBtn  = document.getElementById("muteBtn");
+const volSlider = document.getElementById("volSlider");
+const volLabel  = document.getElementById("volLabel");
+
+function refreshControls() {
+  muteBtn.textContent = settings.sound ? "🔊" : "🔇";
+  volSlider.value = Math.round(settings.volume * 100);
+  volLabel.textContent = Math.round(settings.volume * 100) + "%";
+}
+
+muteBtn.addEventListener("click", () => {
+  settings.sound = !settings.sound;
+  try { localStorage.setItem("bs_sound", settings.sound ? "1" : "0"); } catch (e) {}
+  unlockAudio();
+  if (settings.sound) beep(660, 0.08, 0.12, "triangle");
+  refreshControls();
+});
+
+volSlider.addEventListener("input", () => {
+  settings.volume = volSlider.value / 100;
+  volLabel.textContent = volSlider.value + "%";
+  try { localStorage.setItem("bs_vol", String(settings.volume)); } catch (e) {}
+});
+volSlider.addEventListener("change", () => {
+  unlockAudio();
+  beep(660, 0.08, 0.12, "triangle");   // preview tick at the new volume
+});
+
+refreshControls();
 
 // ------------------------------ effects ----------------------------------
 function burstParticles(x, y, color) {
