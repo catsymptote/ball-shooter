@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Ball Shooter</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Ball Shooter">
+<meta name="theme-color" content="#101018">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: #101018;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: system-ui, sans-serif;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+  canvas {
+    background: #181824;
+    border-radius: 8px;
+    box-shadow: 0 0 40px rgba(0,0,0,0.6);
+    cursor: crosshair;
+    touch-action: none;
+    /* scale to the screen, keep the 480x640 aspect ratio */
+    width: min(100vw, 75vh);
+    width: min(100vw, 75dvh);
+    height: auto;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+</style>
+</head>
+<body>
+<canvas id="game" width="480" height="640"></canvas>
+<script>
+"use strict";
+
+// ============================== TUNABLES =================================
+const COLS           = 7;        // columns of the block grid
+const CELL_W         = 64;       // block width  (px)
+const CELL_H         = 40;       // block height (px)
+const ROW_SPAWN_CHANCE = 0.55;   // chance a column gets a block in a new row
+const BALL_R         = 5;        // ball radius
+const BALL_SPEED     = 520;      // px per second
+const LAUNCH_STAGGER = 65;       // ms between each ball of the volley
+const BONUS_CHANCE   = 0.15;     // chance a popped block leaves a bonus token
+const BONUS_BALLS    = 8;        // balls burst out when a token is hit
+const BONUS_R        = 13;       // bonus token radius
+const MAX_BALLS      = 250;      // hard cap for performance sanity
+const CLEAR_TIME     = 1.0;      // celebration time when the board is cleared (s)
+const TWO_ROW_ROUND  = 15;       // from this round on, 2 rows slide in per round
+const MAX_SPAWN_CHANCE = 0.85;   // cap for the growing block-spawn chance
+const START_ROWS     = 4;        // rows of blocks at the start of a run
+const TARGET_ROWS    = 8;        // occupied-row level the game tries to maintain
+const MAX_EXTRA_ROWS = 3;        // most catch-up rows a single round can add
+const BALL_LIFETIME  = 10;       // seconds before a ball dies of old age
+const BALL_IDLE_TIME = 4;        // on a hit, idle timer resets to max(remaining, this)
+const BALL_IDLE_FIRST = 7;       // idle timer a freshly shot ball starts with
+// =========================================================================
+
+const canvas = document.getElementById("game");
+const ctx    = canvas.getContext("2d");
+const W = canvas.width, H = canvas.height;
+
+const GRID_X   = (W - COLS * CELL_W) / 2;
+const GRID_Y   = 70;              // top of the grid area
+const LAUNCH_Y = H - 80;          // the launch / collect line
+const WALL_L   = GRID_X;
+const WALL_R   = GRID_X + COLS * CELL_W;
+
+// -------------------------------- state ---------------------------------
+let blocks, balls, tokens, particles, floaters;
+let ballCount, round, score, phase;   // phase: 'aiming' | 'flying' | 'clearing' | 'over'
+let launcherX, aimX, aimY;
+let launchTimer, ballsLaunched, launchesQueued;
+let time = 0, lastEventTime = 0, clearTimer = 0, rowDebt = 0;
+const STALL_TIMEOUT = 3;              // seconds without a hit before the hint shows
+let lastPopX = W / 2, lastPopY = GRID_Y + CELL_H * 2;   // where the last block popped
+
+function reset() {
+  blocks = []; balls = []; tokens = []; particles = []; floaters = [];
+  ballCount = 1; round = 0; score = 0;
+  phase = "aiming";
+  launcherX = W / 2; aimX = W / 2; aimY = 100;
+  launchTimer = 0; ballsLaunched = 0; launchesQueued = 0;
+  lastEventTime = 0; clearTimer = 0; rowDebt = 0;
+  for (let r = 0; r < START_ROWS; r++) spawnRow(r);
+  round = 1;
+}
+
+// ------------------------------ spawning ---------------------------------
+function spawnRow(row) {
+  // spawn chance creeps up as the game goes on
+  const chance = Math.min(MAX_SPAWN_CHANCE, ROW_SPAWN_CHANCE + round * 0.015);
+  for (let c = 0; c < COLS; c++) {
+    if (Math.random() > chance) continue;
+    const hp = Math.max(1, Math.round(round * 1.1 + Math.random() * 2));
+    blocks.push({ col: c, row, hp });
+  }
+  // never leave a new row empty
+  if (!blocks.some(b => b.row === row)) {
+    const hp = Math.max(1, Math.round(round * 1.1 + Math.random() * 2));
+    blocks.push({ col: Math.floor(Math.random() * COLS), row, hp });
+  }
+}
+
+function blockRect(b) {
+  return { x: GRID_X + b.col * CELL_W, y: GRID_Y + b.row * CELL_H, w: CELL_W, h: CELL_H };
+}
+
+// ------------------------------- audio -----------------------------------
+let audioCtx = null;
+function beep(freq, dur = 0.05, vol = 0.08, type = "square") {
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = type; o.frequency.value = freq;
+    g.gain.setValueAtTime(vol, audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+    o.connect(g).connect(audioCtx.destination);
+    o.start(); o.stop(audioCtx.currentTime + dur);
+  } catch (e) { /* audio unavailable - ignore */ }
+}
+
+// ------------------------------ effects ----------------------------------
+function burstParticles(x, y, color) {
+  for (let i = 0; i < 10; i++) {
+    const a = Math.random() * Math.PI * 2, s = 60 + Math.random() * 140;
+    particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 40,
+                     life: 0.5, max: 0.5, color });
+  }
+}
+
+function floatText(x, y, text, color) {
+  floaters.push({ x, y, text, color, life: 0.8 });
+}
+
+// ------------------------------ launching --------------------------------
+// Aim direction as a clamped angle in the UPWARD cone.
+// Canvas y grows downward, so "up" means a negative sine component:
+// straight up = -PI/2, left horizon = -PI, right horizon = 0.
+const AIM_CONE = Math.PI * 0.083;             // 15° above the horizon
+function aimAngle() {
+  const dx = aimX - launcherX, dy = aimY - LAUNCH_Y;
+  let a = Math.atan2(dy, dx);
+  return Math.max(-Math.PI + AIM_CONE, Math.min(-AIM_CONE, a));
+}
+
+function startLaunch() {
+  phase = "flying";
+  ballsLaunched = 0;
+  launchesQueued = ballCount;
+  launchTimer = 0;
+  lastEventTime = time;
+}
+
+function fireOneBall() {
+  // live aim: each ball fires toward wherever the pointer is right now,
+  // so a big volley becomes a steerable stream
+  const a = aimAngle();
+  if (balls.length >= MAX_BALLS) return;
+  balls.push({ x: launcherX, y: LAUNCH_Y - BALL_R,
+               vx: Math.cos(a) * BALL_SPEED, vy: Math.sin(a) * BALL_SPEED,
+               age: 0, idleLeft: BALL_IDLE_FIRST, temp: false });
+}
+
+// ------------------------------ round end --------------------------------
+function endRoundEarly() {
+  // collect all remaining balls, then run the normal round end
+  balls = [];
+  launchesQueued = 0;
+  endRound();
+}
+
+function endRound() {
+  round++;
+  const rowsToAdd = round >= TWO_ROW_ROUND ? 2 : 1;
+
+  // shift everything down (tokens ride along with the wall)
+  for (const b of blocks) b.row += rowsToAdd;
+  for (const t of tokens) t.y += rowsToAdd * CELL_H;
+  tokens = tokens.filter(t => t.y < LAUNCH_Y - BONUS_R);
+
+  // top up: normal rows, plus catch-up rows proportional to how far the
+  // board is below TARGET_ROWS. Fractional part carries over to next round,
+  // so the average rate is exact instead of stepping.
+  const occupied = new Set(blocks.map(b => b.row)).size;
+  const emptyFrac = Math.max(0, (TARGET_ROWS - occupied) / TARGET_ROWS);
+  rowDebt += rowsToAdd + emptyFrac * MAX_EXTRA_ROWS;
+  const newRows = Math.floor(rowDebt);
+  rowDebt -= newRows;
+  for (let i = 0; i < newRows; i++) spawnRow(i);
+
+  // game over if any block reached the launch line
+  for (const b of blocks) {
+    const r = blockRect(b);
+    if (r.y + r.h >= LAUNCH_Y) {
+      phase = "over";
+      beep(90, 0.6, 0.15, "sawtooth");
+      return;
+    }
+  }
+  phase = "aiming";
+}
+
+// ------------------------------- physics ---------------------------------
+function moveBall(ball, dt) {
+  // sub-step so fast balls never tunnel through blocks
+  const dist = BALL_SPEED * dt;
+  const steps = Math.max(1, Math.ceil(dist / 3));
+  const sdt = dt / steps;
+
+  for (let s = 0; s < steps; s++) {
+    ball.x += ball.vx * sdt;
+    ball.y += ball.vy * sdt;
+
+    // walls
+    if (ball.x - BALL_R < WALL_L)      { ball.x = WALL_L + BALL_R;      ball.vx =  Math.abs(ball.vx); }
+    if (ball.x + BALL_R > WALL_R)      { ball.x = WALL_R - BALL_R;      ball.vx = -Math.abs(ball.vx); }
+    if (ball.y - BALL_R < 0)           { ball.y = BALL_R;               ball.vy =  Math.abs(ball.vy); }
+
+    // blocks
+    for (let i = blocks.length - 1; i >= 0; i--) {
+      const b = blocks[i], r = blockRect(b);
+      const cx = Math.max(r.x, Math.min(ball.x, r.x + r.w));
+      const cy = Math.max(r.y, Math.min(ball.y, r.y + r.h));
+      const dx = ball.x - cx, dy = ball.y - cy;
+      if (dx * dx + dy * dy >= BALL_R * BALL_R) continue;
+
+      // resolve: push out along the normal, reflect velocity
+      let nx, ny;
+      if (dx === 0 && dy === 0) {                 // ball center inside the block
+        const pl = ball.x - r.x, pr = r.x + r.w - ball.x;
+        const pt = ball.y - r.y, pb = r.y + r.h - ball.y;
+        const m = Math.min(pl, pr, pt, pb);
+        nx = m === pl ? -1 : m === pr ? 1 : 0;
+        ny = m === pt ? -1 : m === pb ? 1 : 0;
+        ball.x += nx * (m + BALL_R);
+        ball.y += ny * (m + BALL_R);
+      } else {
+        const len = Math.hypot(dx, dy);
+        nx = dx / len; ny = dy / len;
+        ball.x = cx + nx * (BALL_R + 0.5);
+        ball.y = cy + ny * (BALL_R + 0.5);
+      }
+      const dot = ball.vx * nx + ball.vy * ny;
+      ball.vx -= 2 * dot * nx;
+      ball.vy -= 2 * dot * ny;
+
+      // damage
+      b.hp--;
+      lastEventTime = time;
+      ball.idleLeft = Math.max(ball.idleLeft, BALL_IDLE_TIME);
+      beep(220 + Math.random() * 80, 0.03, 0.05);
+      if (b.hp <= 0) {
+        const r2 = blockRect(b);
+        const px = r2.x + r2.w / 2, py = r2.y + r2.h / 2;
+        blocks.splice(i, 1);
+        lastPopX = px; lastPopY = py;
+        score++;
+        ballCount++;                       // permanent +1 ball
+        floatText(px, py, "+1 ball", "#7df");
+        burstParticles(px, py, "#4af");
+        beep(660, 0.09, 0.1, "triangle");
+        if (Math.random() < BONUS_CHANCE) {
+          tokens.push({ x: px, y: py, phase: 0 });
+        }
+      }
+      break; // one block hit per sub-step
+    }
+
+    // bonus tokens
+    for (let i = tokens.length - 1; i >= 0; i--) {
+      const t = tokens[i];
+      if (Math.hypot(ball.x - t.x, ball.y - t.y) > BALL_R + BONUS_R) continue;
+      tokens.splice(i, 1);
+      lastEventTime = time;
+      floatText(t.x, t.y, "BURST!", "#fd5");
+      burstParticles(t.x, t.y, "#fc3");
+      beep(880, 0.15, 0.12, "triangle");
+      for (let k = 0; k < BONUS_BALLS; k++) {
+        if (balls.length >= MAX_BALLS) break;
+        const a = (k / BONUS_BALLS) * Math.PI * 2;
+        balls.push({ x: t.x, y: t.y,
+                     vx: Math.cos(a) * BALL_SPEED, vy: Math.sin(a) * BALL_SPEED,
+                     age: 0, idleLeft: BALL_IDLE_FIRST, temp: true });
+      }
+    }
+  }
+}
+
+// -------------------------------- update ---------------------------------
+function update(dt) {
+  time += dt;
+
+  // arrow keys slide the launcher while aiming
+  if (phase === "aiming") {
+    const step = 340 * dt;
+    if (heldKeys.has("ArrowLeft"))  launcherX = clampLaunchX(launcherX - step);
+    if (heldKeys.has("ArrowRight")) launcherX = clampLaunchX(launcherX + step);
+  }
+
+  // staggered launching
+  if (phase === "flying" && launchesQueued > 0) {
+    launchTimer -= dt * 1000;
+    if (launchTimer <= 0) {
+      fireOneBall();
+      launchesQueued--;
+      ballsLaunched++;
+      launchTimer = LAUNCH_STAGGER;
+      beep(440, 0.04, 0.06, "sine");
+    }
+  }
+
+  if (phase === "flying") {
+    for (let i = balls.length - 1; i >= 0; i--) {
+      const ball = balls[i];
+      ball.age += dt;
+      ball.idleLeft -= dt;
+      if (ball.age > BALL_LIFETIME || ball.idleLeft <= 0) {
+        // died of old age, or idle timer ran out
+        burstParticles(ball.x, ball.y, "#999");
+        balls.splice(i, 1);
+        continue;
+      }
+      moveBall(ball, dt);
+      // collected at the bottom line
+      if (ball.y - BALL_R > LAUNCH_Y) {
+        balls.splice(i, 1);
+      }
+    }
+    // board fully cleared: collect balls, celebrate, then end the round
+    if (phase === "flying" && blocks.length === 0) {
+      balls = [];
+      launchesQueued = 0;
+      const ty = Math.min(lastPopY, GRID_Y + CELL_H * 4);
+      tokens.push({ x: lastPopX, y: ty, phase: 0 });
+      beep(990, 0.2, 0.12, "triangle");
+      clearTimer = CLEAR_TIME;
+      phase = "clearing";
+    } else if (balls.length === 0 && launchesQueued === 0) {
+      endRound();
+    }
+  }
+
+  // celebration countdown, then the normal round end
+  if (phase === "clearing") {
+    clearTimer -= dt;
+    if (clearTimer <= 0) endRound();
+  }
+
+  // particles / floaters
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.life -= dt;
+    if (p.life <= 0) { particles.splice(i, 1); continue; }
+    p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 400 * dt;
+  }
+  for (let i = floaters.length - 1; i >= 0; i--) {
+    const f = floaters[i];
+    f.life -= dt; f.y -= 40 * dt;
+    if (f.life <= 0) floaters.splice(i, 1);
+  }
+}
+
+// --------------------------------- draw ----------------------------------
+function hpColor(hp) {
+  const hue = Math.max(0, 200 - hp * 4);
+  return `hsl(${hue}, 65%, 45%)`;
+}
+
+function drawAimPreview() {
+  // show while aiming, and while a volley is still streaming out
+  const streaming = phase === "flying" && launchesQueued > 0;
+  if (phase !== "aiming" && !streaming) return;
+  const dx = aimX - launcherX, dy = aimY - LAUNCH_Y;
+  if (dy >= -10) return;                        // must aim upward
+  const a = aimAngle();
+  let x = launcherX, y = LAUNCH_Y, vx = Math.cos(a), vy = Math.sin(a);
+
+  ctx.fillStyle = "rgba(255,255,255,0.35)";
+  outer:
+  for (let bounce = 0; bounce < 3; bounce++) {
+    for (let step = 0; step < 600; step++) {
+      x += vx * 6; y += vy * 6;
+      if (x < WALL_L + BALL_R) { x = WALL_L + BALL_R; vx = -vx; }
+      if (x > WALL_R - BALL_R) { x = WALL_R - BALL_R; vx = -vx; }
+      if (y < BALL_R) break outer;
+      // stop preview at the first block it would hit
+      for (const b of blocks) {
+        const r = blockRect(b);
+        if (x > r.x - BALL_R && x < r.x + r.w + BALL_R &&
+            y > r.y - BALL_R && y < r.y + r.h + BALL_R) break outer;
+      }
+      if (step % 2 === 0) ctx.fillRect(x - 1.5, y - 1.5, 3, 3);
+    }
+  }
+}
+
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+
+  // HUD
+  ctx.fillStyle = "#eee";
+  ctx.font = "bold 16px system-ui";
+  ctx.textAlign = "left";
+  ctx.fillText(`Balls: ${ballCount}`, 16, 28);
+  ctx.textAlign = "center";
+  ctx.fillText(`Round ${round}`, W / 2, 28);
+  ctx.textAlign = "right";
+  ctx.fillText(`Score: ${score}`, W - 16, 28);
+
+  // launch line
+  ctx.strokeStyle = "rgba(255,255,255,0.25)";
+  ctx.setLineDash([6, 6]);
+  ctx.beginPath();
+  ctx.moveTo(WALL_L, LAUNCH_Y);
+  ctx.lineTo(WALL_R, LAUNCH_Y);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // launcher
+  ctx.fillStyle = "#7df";
+  ctx.beginPath();
+  ctx.arc(launcherX, LAUNCH_Y, 6, 0, Math.PI * 2);
+  ctx.fill();
+
+  // launcher slider
+  const trackY = H - 30;
+  ctx.strokeStyle = "rgba(255,255,255,0.15)";
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(WALL_L + 10, trackY);
+  ctx.lineTo(WALL_R - 10, trackY);
+  ctx.stroke();
+  ctx.lineWidth = 1;
+  ctx.fillStyle = "#7df";
+  ctx.beginPath();
+  ctx.arc(launcherX, trackY, 8, 0, Math.PI * 2);
+  ctx.fill();
+
+  // balls
+  ctx.fillStyle = "#fff";
+  for (const ball of balls) {
+    const remain = Math.min(BALL_LIFETIME - ball.age, ball.idleLeft);
+    ctx.globalAlpha = remain < 1 ? Math.max(0.15, remain) : 1;
+    ctx.beginPath();
+    ctx.arc(ball.x, ball.y, BALL_R, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  drawAimPreview();
+
+  // blocks
+  for (const b of blocks) {
+    const r = blockRect(b);
+    ctx.fillStyle = hpColor(b.hp);
+    ctx.beginPath();
+    ctx.roundRect(r.x + 2, r.y + 2, r.w - 4, r.h - 4, 5);
+    ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,0.85)";
+    ctx.font = `bold ${b.hp >= 1000 ? 12 : b.hp >= 100 ? 14 : 16}px system-ui`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(b.hp, r.x + r.w / 2, r.y + r.h / 2 + 1);
+    ctx.textBaseline = "alphabetic";
+  }
+
+  // bonus tokens
+  for (const t of tokens) {
+    t.phase += 0.1;
+    const pulse = 1 + Math.sin(time * 6 + t.phase) * 0.12;
+    ctx.fillStyle = "#fc3";
+    ctx.beginPath();
+    ctx.arc(t.x, t.y, BONUS_R * pulse, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#181824";
+    ctx.font = "bold 12px system-ui";
+    ctx.textAlign = "center";
+    ctx.fillText("★", t.x, t.y + 4);
+  }
+
+  // particles
+  for (const p of particles) {
+    ctx.globalAlpha = p.life / p.max;
+    ctx.fillStyle = p.color;
+    ctx.fillRect(p.x - 2, p.y - 2, 4, 4);
+  }
+  ctx.globalAlpha = 1;
+
+  // floating texts
+  ctx.font = "bold 13px system-ui";
+  ctx.textAlign = "center";
+  for (const f of floaters) {
+    ctx.globalAlpha = Math.min(1, f.life * 2);
+    ctx.fillStyle = f.color;
+    ctx.fillText(f.text, f.x, f.y);
+  }
+  ctx.globalAlpha = 1;
+
+  // stall hint: nothing has been hit for a while
+  if (phase === "flying" && balls.length > 0 && time - lastEventTime > STALL_TIMEOUT) {
+    ctx.fillStyle = "rgba(255,255,255,0.6)";
+    ctx.font = "14px system-ui";
+    ctx.textAlign = "center";
+    ctx.fillText("Press 'P' to end round", W / 2, LAUNCH_Y + 26);
+  }
+
+  // board-cleared celebration
+  if (phase === "clearing") {
+    ctx.fillStyle = "#fd5";
+    ctx.textAlign = "center";
+    ctx.font = "bold 34px system-ui";
+    ctx.fillText("BOARD CLEARED!", W / 2, H / 2 - 10);
+    ctx.font = "18px system-ui";
+    ctx.fillStyle = "#fff";
+    ctx.fillText("Bonus incoming...", W / 2, H / 2 + 24);
+  }
+
+  // game over overlay
+  if (phase === "over") {
+    ctx.fillStyle = "rgba(0,0,0,0.7)";
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = "#fff";
+    ctx.textAlign = "center";
+    ctx.font = "bold 36px system-ui";
+    ctx.fillText("GAME OVER", W / 2, H / 2 - 30);
+    ctx.font = "20px system-ui";
+    ctx.fillText(`Score: ${score}   Round: ${round}`, W / 2, H / 2 + 8);
+    ctx.font = "16px system-ui";
+    ctx.fillStyle = "#aaa";
+    ctx.fillText("Click or press R to restart", W / 2, H / 2 + 44);
+  }
+}
+
+// ------------------------------- input -----------------------------------
+// Pointer Events: mouse and touch behave the same.
+//  - press above the line      -> start firing (aim follows the pointer)
+//  - keep dragging             -> steer the stream while it launches
+//  - drag in the bottom strip  -> slide the launcher
+function pointerPos(e) {
+  const rect = canvas.getBoundingClientRect();
+  return { x: (e.clientX - rect.left) * (W / rect.width),
+           y: (e.clientY - rect.top) * (H / rect.height) };
+}
+
+function clampLaunchX(x) {
+  return Math.max(WALL_L + BALL_R + 2, Math.min(WALL_R - BALL_R - 2, x));
+}
+
+let sliderPointer = null, aimPointer = null;
+
+canvas.addEventListener("pointerdown", e => {
+  if (phase === "over") { reset(); return; }
+  const p = pointerPos(e);
+  if (phase === "aiming" && p.y > LAUNCH_Y - 12) {
+    sliderPointer = e.pointerId;
+    launcherX = clampLaunchX(p.x);
+  } else if (phase === "aiming" && p.y <= LAUNCH_Y - 12) {
+    aimPointer = e.pointerId;
+    aimX = p.x; aimY = p.y;
+    startLaunch();
+  }
+});
+
+canvas.addEventListener("pointermove", e => {
+  const p = pointerPos(e);
+  if (e.pointerId === sliderPointer) {
+    launcherX = clampLaunchX(p.x);
+  } else if (e.pointerId === aimPointer || e.pointerType === "mouse") {
+    aimX = p.x; aimY = p.y;
+  }
+});
+
+canvas.addEventListener("pointerup", e => {
+  if (e.pointerId === sliderPointer) sliderPointer = null;
+  if (e.pointerId === aimPointer) aimPointer = null;
+});
+
+canvas.addEventListener("pointercancel", () => {
+  sliderPointer = null;
+  aimPointer = null;
+});
+
+const heldKeys = new Set();
+
+window.addEventListener("keydown", e => {
+  if (e.key === "p" || e.key === "P") {
+    if (phase === "flying") endRoundEarly();
+  } else if (e.key === "r" || e.key === "R") {
+    reset();
+  } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+    e.preventDefault();                    // keep the page from scrolling
+    heldKeys.add(e.key);
+  }
+});
+
+window.addEventListener("keyup", e => heldKeys.delete(e.key));
+window.addEventListener("blur", () => heldKeys.clear());
+
+// ------------------------------- main loop -------------------------------
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.033, (now - last) / 1000);
+  last = now;
+  update(dt);
+  draw();
+  requestAnimationFrame(frame);
+}
+
+reset();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
