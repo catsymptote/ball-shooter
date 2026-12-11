@@ -79,7 +79,7 @@
     <button id="mixBtn" title="Mix with background audio (music keeps playing; silent switch applies)">🎵</button>
     <!-- future controls go here -->
   </div>
-  <canvas id="game" width="480" height="640"></canvas>
+  <canvas id="game" width="480" height="810"></canvas>
 </div>
 <script>
 "use strict";
@@ -106,13 +106,13 @@ const START_ROWS     = 4;        // rows of blocks at the start of a run
 const TARGET_ROWS    = 8;        // occupied-row level the game tries to maintain
 const MAX_EXTRA_ROWS = 3;        // most catch-up rows a single round can add
 const HP_SPREAD      = 0.35;     // how fast the HP range widens per round
-const VERSION        = "1.6.1";  // shown in the HUD so deployed updates are visible
+const VERSION        = "1.7.0";  // shown in the HUD so deployed updates are visible
 const BALL_LIFETIME  = 10;       // seconds before a ball dies of old age
 const BALL_IDLE_TIME = 4;        // on a hit, idle timer resets to max(remaining, this)
 const BALL_HITS      = 10;       // block hits before a ball is spent
 // =========================================================================
 
-const VIEW_W = 480, VIEW_H = 640;        // logical game coordinates (all game code uses these)
+const VIEW_W = 480, VIEW_H = 810;        // logical game coordinates (16 rows of 40px + HUD + launcher strip)
 const W = VIEW_W, H = VIEW_H;
 const canvas = document.getElementById("game");
 const ctx    = canvas.getContext("2d");
@@ -141,7 +141,7 @@ resize();
 const GRID_X   = (W - COLS * CELL_W) / 2;
 const GRID_Y   = 70;              // top of the grid area
 const LAUNCH_Y = H - 80;          // the launch / collect line
-const ENDROUND_BTN = { x: W / 2 - 85, y: LAUNCH_Y + 8, w: 170, h: 30 };
+const ENDROUND_BTN = { x: W - 16 - 84, y: LAUNCH_Y + 8, w: 84, h: 26 };
 const WALL_L   = GRID_X;
 const WALL_R   = GRID_X + COLS * CELL_W;
 
@@ -701,19 +701,21 @@ function draw() {
   }
   ctx.globalAlpha = 1;
 
-  // stall hint: nothing has been hit for a while -> tappable button
-  if (phase === "flying" && balls.length > 0 && time - lastEventTime > STALL_TIMEOUT) {
+  // "End round" button: always visible while balls are in flight (tap it,
+  // or press P). It brightens when the round has stalled.
+  if (phase === "flying") {
     const b = ENDROUND_BTN;
-    ctx.fillStyle = "rgba(255,255,255,0.1)";
+    const stalled = balls.length > 0 && time - lastEventTime > STALL_TIMEOUT;
+    ctx.fillStyle = stalled ? "rgba(255,255,255,0.22)" : "rgba(255,255,255,0.08)";
     ctx.beginPath();
-    ctx.roundRect(b.x, b.y, b.w, b.h, 8);
+    ctx.roundRect(b.x, b.y, b.w, b.h, 6);
     ctx.fill();
-    ctx.strokeStyle = "rgba(255,255,255,0.35)";
+    ctx.strokeStyle = stalled ? "rgba(255,255,255,0.6)" : "rgba(255,255,255,0.25)";
     ctx.stroke();
     ctx.fillStyle = "rgba(255,255,255,0.85)";
-    ctx.font = "14px system-ui";
+    ctx.font = "12px system-ui";
     ctx.textAlign = "center";
-    ctx.fillText("End round (P)", b.x + b.w / 2, b.y + b.h / 2 + 5);
+    ctx.fillText("End (P)", b.x + b.w / 2, b.y + b.h / 2 + 4);
   }
 
   // board-cleared celebration (balls still in flight)
