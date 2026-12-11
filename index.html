@@ -106,7 +106,7 @@ const START_ROWS     = 4;        // rows of blocks at the start of a run
 const TARGET_ROWS    = 8;        // occupied-row level the game tries to maintain
 const MAX_EXTRA_ROWS = 3;        // most catch-up rows a single round can add
 const HP_SPREAD      = 0.35;     // how fast the HP range widens per round
-const VERSION        = "1.7.4";  // shown in the HUD so deployed updates are visible
+const VERSION        = "1.7.5";  // shown in the HUD so deployed updates are visible
 const BALL_LIFETIME  = 10;       // seconds before a ball dies of old age
 const BALL_IDLE_TIME = 4;        // on a hit, idle timer resets to max(remaining, this)
 const BALL_HITS      = 10;       // block hits before a ball is spent
@@ -355,15 +355,24 @@ function endRound() {
   for (const t of tokens) t.y += rowsToAdd * CELL_H;
   tokens = tokens.filter(t => t.y < LAUNCH_Y - BONUS_R);
 
-  // top up: normal rows, plus catch-up rows proportional to how far the
-  // board is below TARGET_ROWS. Fractional part carries over to next round,
-  // so the average rate is exact instead of stepping.
+  // top up: normal rows at the top of the screen, plus catch-up rows stacked
+  // directly on top of the wall. They must never share a cell with an existing
+  // block: overlapping blocks hide each other, and when the top one pops the
+  // hidden one is revealed - which looked like a popped block "turning into"
+  // a fresh one.
   const occupied = new Set(blocks.map(b => b.row)).size;
   const emptyFrac = Math.max(0, (TARGET_ROWS - occupied) / TARGET_ROWS);
   rowDebt += rowsToAdd + emptyFrac * MAX_EXTRA_ROWS;
   const newRows = Math.floor(rowDebt);
   rowDebt -= newRows;
-  for (let i = 0; i < newRows; i++) spawnRow(i);
+
+  for (let i = 0; i < rowsToAdd; i++) spawnRow(i);      // always free (old blocks moved past them)
+  const top = blocks.length ? Math.min(...blocks.map(b => b.row)) : 0;
+  for (let i = 1; i <= newRows - rowsToAdd; i++) {
+    const r = top - i;
+    if (r < rowsToAdd) break;            // no room above the wall - drop the surplus
+    spawnRow(r);
+  }
 
   shiftOffset = rowsToAdd * CELL_H;      // animate the wall sliding into place
 
