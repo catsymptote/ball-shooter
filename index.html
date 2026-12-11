@@ -92,7 +92,9 @@ const BALL_R         = 5;        // ball radius
 const BALL_SPEED     = 520;      // px per second
 const LAUNCH_STAGGER = 65;       // ms between each ball of the volley
 const BONUS_CHANCE   = 0.15;     // chance a popped block leaves a bonus token
-const BONUS_BALLS    = 8;        // balls burst out when a token is hit
+const BONUS_BALLS    = 8;        // balls burst out when a token is hit (round 1)
+const BONUS_BALLS_GROWTH = 0.5;  // burst balls added per round
+const BONUS_BALLS_MAX = 40;      // cap for the burst size
 const BONUS_R        = 13;       // bonus token radius
 const MAX_BALLS      = 250;      // hard cap for performance sanity
 const TWO_ROW_ROUND  = 15;       // from this round on, 2 rows slide in per round
@@ -102,7 +104,7 @@ const TARGET_ROWS    = 8;        // occupied-row level the game tries to maintai
 const MAX_EXTRA_ROWS = 3;        // most catch-up rows a single round can add
 const HP_GROWTH      = 1.6;      // block HP added per round (center of the distribution)
 const HP_SPREAD      = 0.35;     // how fast the HP range widens per round
-const VERSION        = "1.5.1";  // shown in the HUD so deployed updates are visible
+const VERSION        = "1.5.2";  // shown in the HUD so deployed updates are visible
 const BALL_LIFETIME  = 10;       // seconds before a ball dies of old age
 const BALL_IDLE_TIME = 4;        // on a hit, idle timer resets to max(remaining, this)
 const BALL_IDLE_FIRST = 7;       // idle timer a freshly shot ball starts with
@@ -274,6 +276,12 @@ function floatText(x, y, text, color) {
   floaters.push({ x, y, text, color, life: 0.8 });
 }
 
+// bonus strength grows as the game progresses
+function bonusBallCount() {
+  return Math.min(BONUS_BALLS_MAX,
+                  BONUS_BALLS + Math.floor(round * BONUS_BALLS_GROWTH));
+}
+
 // ------------------------------ launching --------------------------------
 // Aim direction as a clamped angle in the UPWARD cone.
 // Canvas y grows downward, so "up" means a negative sine component:
@@ -418,10 +426,11 @@ function moveBall(ball, dt) {
       floatText(t.x, t.y, "BURST!", "#fd5");
       burstParticles(t.x, t.y, "#fc3");
       beep(880, 0.15, 0.12, "triangle");
-      for (let k = 0; k < BONUS_BALLS; k++) {
+      const burstCount = bonusBallCount();
+      for (let k = 0; k < burstCount; k++) {
         if (balls.length >= MAX_BALLS) break;
         // offset by half a step so no ball flies exactly horizontally
-        const a = (k / BONUS_BALLS) * Math.PI * 2 + Math.PI / (BONUS_BALLS * 2);
+        const a = (k / burstCount) * Math.PI * 2 + Math.PI / (burstCount * 2);
         balls.push({ x: t.x, y: t.y,
                      vx: Math.cos(a) * BALL_SPEED, vy: Math.sin(a) * BALL_SPEED,
                      age: 0, idleLeft: BALL_IDLE_TIME, temp: true });
