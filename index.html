@@ -88,7 +88,10 @@
 const COLS           = 7;        // columns of the block grid
 const CELL_W         = 64;       // block width  (px)
 const CELL_H         = 40;       // block height (px)
-const ROW_SPAWN_CHANCE = 0.55;   // chance a column gets a block in a new row
+const ROW_SPAWN_CHANCE = 0.40;   // chance a column gets a block in a new row (sparser walls...)
+const SPAWN_GROWTH   = 0.010;    // spawn chance added per round
+const MAX_SPAWN_CHANCE = 0.75;   // cap for the growing block-spawn chance
+const HP_GROWTH      = 2.2;      // block HP added per round (...so each is stronger)
 const BALL_R         = 5;        // ball radius
 const BALL_SPEED     = 520;      // px per second
 const LAUNCH_STAGGER = 65;       // ms between each ball of the volley
@@ -99,13 +102,11 @@ const BONUS_BALLS_MAX = 40;      // cap for the burst size
 const BONUS_R        = 13;       // bonus token radius
 const MAX_BALLS      = 250;      // hard cap for performance sanity
 const TWO_ROW_ROUND  = 15;       // from this round on, 2 rows slide in per round
-const MAX_SPAWN_CHANCE = 0.85;   // cap for the growing block-spawn chance
 const START_ROWS     = 4;        // rows of blocks at the start of a run
 const TARGET_ROWS    = 8;        // occupied-row level the game tries to maintain
 const MAX_EXTRA_ROWS = 3;        // most catch-up rows a single round can add
-const HP_GROWTH      = 1.6;      // block HP added per round (center of the distribution)
 const HP_SPREAD      = 0.35;     // how fast the HP range widens per round
-const VERSION        = "1.6.0";  // shown in the HUD so deployed updates are visible
+const VERSION        = "1.6.1";  // shown in the HUD so deployed updates are visible
 const BALL_LIFETIME  = 10;       // seconds before a ball dies of old age
 const BALL_IDLE_TIME = 4;        // on a hit, idle timer resets to max(remaining, this)
 const BALL_HITS      = 10;       // block hits before a ball is spent
@@ -178,7 +179,7 @@ function newBlock(col, row) {
 
 function spawnRow(row) {
   // spawn chance creeps up as the game goes on
-  const chance = Math.min(MAX_SPAWN_CHANCE, ROW_SPAWN_CHANCE + round * 0.015);
+  const chance = Math.min(MAX_SPAWN_CHANCE, ROW_SPAWN_CHANCE + round * SPAWN_GROWTH);
   for (let c = 0; c < COLS; c++) {
     if (Math.random() > chance) continue;
     blocks.push(newBlock(c, row));
