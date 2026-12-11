@@ -106,7 +106,7 @@ const START_ROWS     = 4;        // rows of blocks at the start of a run
 const TARGET_ROWS    = 8;        // occupied-row level the game tries to maintain
 const MAX_EXTRA_ROWS = 3;        // most catch-up rows a single round can add
 const HP_SPREAD      = 0.35;     // how fast the HP range widens per round
-const VERSION        = "1.7.3";  // shown in the HUD so deployed updates are visible
+const VERSION        = "1.7.4";  // shown in the HUD so deployed updates are visible
 const BALL_LIFETIME  = 10;       // seconds before a ball dies of old age
 const BALL_IDLE_TIME = 4;        // on a hit, idle timer resets to max(remaining, this)
 const BALL_HITS      = 10;       // block hits before a ball is spent
@@ -333,7 +333,13 @@ function fireOneBall() {
 
 // ------------------------------ round end --------------------------------
 function endRoundEarly() {
-  // collect all remaining balls, then run the normal round end
+  // never end while the stream is still shooting
+  if (launchesQueued > 0) {
+    floatText(W / 2, LAUNCH_Y - 40, "Finish the stream first!", "#fff");
+    return;
+  }
+  // make it obvious when this fires (e.g. an accidental button tap)
+  floatText(W / 2, H / 2 - 60, "ROUND ENDED", "#fd5");
   balls = [];
   launchesQueued = 0;
   endRound();
@@ -714,17 +720,23 @@ function draw() {
   ctx.globalAlpha = 1;
 
   // "End round" button: always visible while balls are in flight (tap it,
-  // or press P). It brightens when the round has stalled.
+  // or press P). Dimmed while the stream is still firing; brightens when
+  // the round has stalled.
   if (phase === "flying") {
     const b = ENDROUND_BTN;
-    const stalled = balls.length > 0 && time - lastEventTime > STALL_TIMEOUT;
-    ctx.fillStyle = stalled ? "rgba(255,255,255,0.22)" : "rgba(255,255,255,0.08)";
+    const streaming = launchesQueued > 0;
+    const stalled = !streaming && balls.length > 0 && time - lastEventTime > STALL_TIMEOUT;
+    ctx.fillStyle = stalled ? "rgba(255,255,255,0.22)"
+                  : streaming ? "rgba(255,255,255,0.04)"
+                  : "rgba(255,255,255,0.08)";
     ctx.beginPath();
     ctx.roundRect(b.x, b.y, b.w, b.h, 6);
     ctx.fill();
-    ctx.strokeStyle = stalled ? "rgba(255,255,255,0.6)" : "rgba(255,255,255,0.25)";
+    ctx.strokeStyle = stalled ? "rgba(255,255,255,0.6)"
+                    : streaming ? "rgba(255,255,255,0.12)"
+                    : "rgba(255,255,255,0.25)";
     ctx.stroke();
-    ctx.fillStyle = "rgba(255,255,255,0.85)";
+    ctx.fillStyle = streaming ? "rgba(255,255,255,0.3)" : "rgba(255,255,255,0.85)";
     ctx.font = "12px system-ui";
     ctx.textAlign = "center";
     ctx.fillText("End (P)", b.x + b.w / 2, b.y + b.h / 2 + 4);
