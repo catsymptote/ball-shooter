@@ -106,7 +106,7 @@ const START_ROWS     = 4;        // rows of blocks at the start of a run
 const TARGET_ROWS    = 8;        // occupied-row level the game tries to maintain
 const MAX_EXTRA_ROWS = 3;        // most catch-up rows a single round can add
 const HP_SPREAD      = 0.35;     // how fast the HP range widens per round
-const VERSION        = "1.7.2";  // shown in the HUD so deployed updates are visible
+const VERSION        = "1.7.3";  // shown in the HUD so deployed updates are visible
 const BALL_LIFETIME  = 10;       // seconds before a ball dies of old age
 const BALL_IDLE_TIME = 4;        // on a hit, idle timer resets to max(remaining, this)
 const BALL_HITS      = 10;       // block hits before a ball is spent
@@ -152,6 +152,7 @@ let launcherX, aimX, aimY;
 let launchTimer, ballsLaunched, launchesQueued;
 let time = 0, lastEventTime = 0, rowDebt = 0;
 let clearAt = null;                       // time the board became clear (null = not)
+let shiftOffset = 0;                      // visual: remaining px of the wall-shift slide
 const STALL_TIMEOUT = 3;              // seconds without a hit before the hint shows
 let lastPopX = W / 2, lastPopY = GRID_Y + CELL_H * 2;   // where the last block popped
 
@@ -358,6 +359,8 @@ function endRound() {
   rowDebt -= newRows;
   for (let i = 0; i < newRows; i++) spawnRow(i);
 
+  shiftOffset = rowsToAdd * CELL_H;      // animate the wall sliding into place
+
   // game over if any block reached the launch line
   for (const b of blocks) {
     const r = blockRect(b);
@@ -534,6 +537,9 @@ function update(dt) {
     }
   }
 
+  // wall-shift slide animation
+  if (shiftOffset > 0) shiftOffset = Math.max(0, shiftOffset - 3200 * dt);
+
   // particles / floaters
   for (let i = particles.length - 1; i >= 0; i--) {
     const p = particles[i];
@@ -661,15 +667,16 @@ function draw() {
   // blocks
   for (const b of blocks) {
     const r = blockRect(b);
+    const y = r.y - shiftOffset;         // slide-in animation
     ctx.fillStyle = hpColor(b.hp);
     ctx.beginPath();
-    ctx.roundRect(r.x + 2, r.y + 2, r.w - 4, r.h - 4, 5);
+    ctx.roundRect(r.x + 2, y + 2, r.w - 4, r.h - 4, 5);
     ctx.fill();
     ctx.fillStyle = "rgba(255,255,255,0.85)";
     ctx.font = `bold ${b.hp >= 1000 ? 12 : b.hp >= 100 ? 14 : 16}px system-ui`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(b.hp, r.x + r.w / 2, r.y + r.h / 2 + 1);
+    ctx.fillText(b.hp, r.x + r.w / 2, y + r.h / 2 + 1);
     ctx.textBaseline = "alphabetic";
   }
 
@@ -677,14 +684,15 @@ function draw() {
   for (const t of tokens) {
     t.phase += 0.1;
     const pulse = 1 + Math.sin(time * 6 + t.phase) * 0.12;
+    const y = t.y - shiftOffset;         // ride along with the wall slide
     ctx.fillStyle = "#fc3";
     ctx.beginPath();
-    ctx.arc(t.x, t.y, BONUS_R * pulse, 0, Math.PI * 2);
+    ctx.arc(t.x, y, BONUS_R * pulse, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = "#181824";
     ctx.font = "bold 12px system-ui";
     ctx.textAlign = "center";
-    ctx.fillText("★", t.x, t.y + 4);
+    ctx.fillText("★", t.x, y + 4);
   }
 
   // particles
