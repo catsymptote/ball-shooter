@@ -76,6 +76,7 @@
     <button id="muteBtn" title="Toggle sound">🔊</button>
     <input id="volSlider" type="range" min="0" max="100" value="70">
     <span id="volLabel">70%</span>
+    <button id="mixBtn" title="Mix with background audio (music keeps playing; silent switch applies)">🎵</button>
     <!-- future controls go here -->
   </div>
   <canvas id="game" width="480" height="640"></canvas>
@@ -104,10 +105,10 @@ const TARGET_ROWS    = 8;        // occupied-row level the game tries to maintai
 const MAX_EXTRA_ROWS = 3;        // most catch-up rows a single round can add
 const HP_GROWTH      = 1.6;      // block HP added per round (center of the distribution)
 const HP_SPREAD      = 0.35;     // how fast the HP range widens per round
-const VERSION        = "1.5.2";  // shown in the HUD so deployed updates are visible
+const VERSION        = "1.6.0";  // shown in the HUD so deployed updates are visible
 const BALL_LIFETIME  = 10;       // seconds before a ball dies of old age
 const BALL_IDLE_TIME = 4;        // on a hit, idle timer resets to max(remaining, this)
-const BALL_IDLE_FIRST = 7;       // idle timer a freshly shot ball starts with
+const BALL_HITS      = 10;       // block hits before a ball is spent
 // =========================================================================
 
 const VIEW_W = 480, VIEW_H = 640;        // logical game coordinates (all game code uses these)
@@ -202,9 +203,14 @@ function unlockAudio() {
   try {
     if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
     if (audioCtx.state === "suspended") audioCtx.resume();
-    // opt out of the iOS silent switch: "playback" behaves like a music app
-    // (plays in silent mode, follows media volume). Safari 16.4+.
-    try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch (e) {}
+    // audio session: "playback" plays over the silent switch but takes over
+    // the phone's audio (pauses background music); "ambient" mixes with
+    // whatever is playing but obeys the silent switch. User's choice.
+    try {
+      if (navigator.audioSession) {
+        navigator.audioSession.type = settings.mixAudio ? "ambient" : "playback";
+      }
+    } catch (e) {}
     const src = audioCtx.createBufferSource();
     src.buffer = audioCtx.createBuffer(1, 1, 22050);   // 1 silent sample
     src.connect(audioCtx.destination);
@@ -213,10 +219,11 @@ function unlockAudio() {
 }
 
 // persisted user preferences
-const settings = { sound: true, volume: 0.7 };
+const settings = { sound: true, volume: 0.7, mixAudio: false };
 try {
-  settings.sound  = localStorage.getItem("bs_sound") !== "0";
-  settings.volume = Math.min(1, Math.max(0, parseFloat(localStorage.getItem("bs_vol")) || 0.7));
+  settings.sound    = localStorage.getItem("bs_sound") !== "0";
+  settings.volume   = Math.min(1, Math.max(0, parseFloat(localStorage.getItem("bs_vol")) || 0.7));
+  settings.mixAudio = localStorage.getItem("bs_mix") === "1";
 } catch (e) { /* storage unavailable - defaults */ }
 
 function beep(freq, dur = 0.05, vol = 0.08, type = "square") {
@@ -236,11 +243,13 @@ function beep(freq, dur = 0.05, vol = 0.08, type = "square") {
 const muteBtn  = document.getElementById("muteBtn");
 const volSlider = document.getElementById("volSlider");
 const volLabel  = document.getElementById("volLabel");
+const mixBtn   = document.getElementById("mixBtn");
 
 function refreshControls() {
   muteBtn.textContent = settings.sound ? "🔊" : "🔇";
   volSlider.value = Math.round(settings.volume * 100);
   volLabel.textContent = Math.round(settings.volume * 100) + "%";
+  mixBtn.textContent = settings.mixAudio ? "🎵 MIX" : "🎵 SOLO";
 }
 
 muteBtn.addEventListener("click", () => {
@@ -259,6 +268,14 @@ volSlider.addEventListener("input", () => {
 volSlider.addEventListener("change", () => {
   unlockAudio();
   beep(660, 0.08, 0.12, "triangle");   // preview tick at the new volume
+});
+
+mixBtn.addEventListener("click", () => {
+  settings.mixAudio = !settings.mixAudio;
+  try { localStorage.setItem("bs_mix", settings.mixAudio ? "1" : "0"); } catch (e) {}
+  unlockAudio();                       // re-apply the session type
+  if (settings.sound) beep(660, 0.08, 0.12, "triangle");
+  refreshControls();
 });
 
 refreshControls();
@@ -308,7 +325,7 @@ function fireOneBall() {
   if (balls.length >= MAX_BALLS) return;
   balls.push({ x: launcherX, y: LAUNCH_Y - BALL_R,
                vx: Math.cos(a) * BALL_SPEED, vy: Math.sin(a) * BALL_SPEED,
-               age: 0, idleLeft: BALL_IDLE_FIRST, temp: false });
+               age: 0, idleLeft: Infinity, hits: 0, temp: false });
 }
 
 // ------------------------------ round end --------------------------------
@@ -398,7 +415,10 @@ function moveBall(ball, dt) {
       // damage
       b.hp--;
       lastEventTime = time;
-      ball.idleLeft = Math.max(ball.idleLeft, BALL_IDLE_TIME);
+      ball.idleLeft = ball.hitOnce ? Math.max(ball.idleLeft, BALL_IDLE_TIME)
+                                   : BALL_IDLE_TIME;   // idle timer starts at first hit
+      ball.hitOnce = true;
+      ball.hits++;
       beep(220 + Math.random() * 80, 0.03, 0.05);
       if (b.hp <= 0) {
         const r2 = blockRect(b);
@@ -414,29 +434,41 @@ function moveBall(ball, dt) {
           tokens.push({ x: px, y: py, phase: 0 });
         }
       }
+      // ball spent: out of hits -> die with its own send-off
+      if (ball.hits >= BALL_HITS) {
+        burstParticles(ball.x, ball.y, "#fff");
+        burstParticles(ball.x, ball.y, "#7df");
+        floatText(ball.x, ball.y - 10, "SPENT", "#fff");
+        beep(160, 0.15, 0.12, "sawtooth");
+        return true;                         // tell the caller to remove the ball
+      }
       break; // one block hit per sub-step
     }
 
-    // bonus tokens
-    for (let i = tokens.length - 1; i >= 0; i--) {
-      const t = tokens[i];
-      if (Math.hypot(ball.x - t.x, ball.y - t.y) > BALL_R + BONUS_R) continue;
-      tokens.splice(i, 1);
-      lastEventTime = time;
-      floatText(t.x, t.y, "BURST!", "#fd5");
-      burstParticles(t.x, t.y, "#fc3");
-      beep(880, 0.15, 0.12, "triangle");
-      const burstCount = bonusBallCount();
-      for (let k = 0; k < burstCount; k++) {
-        if (balls.length >= MAX_BALLS) break;
-        // offset by half a step so no ball flies exactly horizontally
-        const a = (k / burstCount) * Math.PI * 2 + Math.PI / (burstCount * 2);
-        balls.push({ x: t.x, y: t.y,
-                     vx: Math.cos(a) * BALL_SPEED, vy: Math.sin(a) * BALL_SPEED,
-                     age: 0, idleLeft: BALL_IDLE_TIME, temp: true });
+    // bonus tokens (untouchable while the board is empty: a burst would be
+    // wasted - save them for the next round)
+    if (blocks.length > 0) {
+      for (let i = tokens.length - 1; i >= 0; i--) {
+        const t = tokens[i];
+        if (Math.hypot(ball.x - t.x, ball.y - t.y) > BALL_R + BONUS_R) continue;
+        tokens.splice(i, 1);
+        lastEventTime = time;
+        floatText(t.x, t.y, "BURST!", "#fd5");
+        burstParticles(t.x, t.y, "#fc3");
+        beep(880, 0.15, 0.12, "triangle");
+        const burstCount = bonusBallCount();
+        for (let k = 0; k < burstCount; k++) {
+          if (balls.length >= MAX_BALLS) break;
+          // offset by half a step so no ball flies exactly horizontally
+          const a = (k / burstCount) * Math.PI * 2 + Math.PI / (burstCount * 2);
+          balls.push({ x: t.x, y: t.y,
+                       vx: Math.cos(a) * BALL_SPEED, vy: Math.sin(a) * BALL_SPEED,
+                       age: 0, idleLeft: BALL_IDLE_TIME, hits: 0, temp: true });
+        }
       }
     }
   }
+  return false;
 }
 
 // -------------------------------- update ---------------------------------
@@ -473,7 +505,10 @@ function update(dt) {
         balls.splice(i, 1);
         continue;
       }
-      moveBall(ball, dt);
+      if (moveBall(ball, dt)) {              // ball spent all its hits
+        balls.splice(i, 1);
+        continue;
+      }
       // collected at the bottom line
       if (ball.y - BALL_R > LAUNCH_Y) {
         balls.splice(i, 1);
@@ -608,7 +643,8 @@ function draw() {
   ctx.fillStyle = "#fff";
   for (const ball of balls) {
     const remain = Math.min(BALL_LIFETIME - ball.age, ball.idleLeft);
-    ctx.globalAlpha = remain < 1 ? Math.max(0.15, remain) : 1;
+    const hitFade = 1 - 0.5 * (ball.hits || 0) / BALL_HITS;   // dims as hits are spent
+    ctx.globalAlpha = (remain < 1 ? Math.max(0.15, remain) : 1) * hitFade;
     ctx.beginPath();
     ctx.arc(ball.x, ball.y, BALL_R, 0, Math.PI * 2);
     ctx.fill();
@@ -725,17 +761,23 @@ let sliderPointer = null, aimPointer = null;
 
 canvas.addEventListener("pointerdown", e => {
   unlockAudio();
+  const p = pointerPos(e);
   if (phase === "over") { reset(); return; }
   // "End round" button (touch equivalent of the P key)
   if (phase === "flying") {
-    const p = pointerPos(e);
     if (p.x >= ENDROUND_BTN.x && p.x <= ENDROUND_BTN.x + ENDROUND_BTN.w &&
         p.y >= ENDROUND_BTN.y && p.y <= ENDROUND_BTN.y + ENDROUND_BTN.h) {
       endRoundEarly();
       return;
     }
+    // re-grab the stream: press/hold above the line to steer again
+    // (release and press again as often as you like while balls remain)
+    if (launchesQueued > 0 && p.y <= LAUNCH_Y - 12) {
+      aimPointer = e.pointerId;
+      aimX = p.x; aimY = p.y;
+    }
+    return;
   }
-  const p = pointerPos(e);
   if (phase === "aiming" && p.y > LAUNCH_Y - 12) {
     sliderPointer = e.pointerId;
     launcherX = clampLaunchX(p.x);
