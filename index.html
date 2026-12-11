@@ -103,7 +103,7 @@ const TARGET_ROWS    = 8;        // occupied-row level the game tries to maintai
 const MAX_EXTRA_ROWS = 3;        // most catch-up rows a single round can add
 const HP_GROWTH      = 1.6;      // block HP added per round (center of the distribution)
 const HP_SPREAD      = 0.35;     // how fast the HP range widens per round
-const VERSION        = "1.4.1";  // shown in the HUD so deployed updates are visible
+const VERSION        = "1.4.2";  // shown in the HUD so deployed updates are visible
 const BALL_LIFETIME  = 10;       // seconds before a ball dies of old age
 const BALL_IDLE_TIME = 4;        // on a hit, idle timer resets to max(remaining, this)
 const BALL_IDLE_FIRST = 7;       // idle timer a freshly shot ball starts with
@@ -554,6 +554,22 @@ function draw() {
   ctx.font = "11px system-ui";
   ctx.fillText(`v${VERSION}`, W - 16, 44);
   ctx.fillStyle = "#eee";
+
+  // volley indicator: full when aiming, drains as the stream fires
+  if (phase !== "over") {
+    const frac = phase === "flying" ? launchesQueued / ballCount : 1;
+    const bw = WALL_R - GRID_X, bx = GRID_X, by = 40, bh = 5;
+    ctx.fillStyle = "rgba(255,255,255,0.08)";
+    ctx.beginPath();
+    ctx.roundRect(bx, by, bw, bh, 3);
+    ctx.fill();
+    if (frac > 0) {
+      ctx.fillStyle = "#7df";
+      ctx.beginPath();
+      ctx.roundRect(bx, by, Math.max(bw * frac, bh), bh, 3);
+      ctx.fill();
+    }
+  }
 
   // launch line
   ctx.strokeStyle = "rgba(255,255,255,0.25)";
