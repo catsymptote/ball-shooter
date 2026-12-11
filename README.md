@@ -1,36 +1,49 @@
 # Ball Shooter
 
 Aim, fire, bounce. Break the wall of numbered blocks before it reaches the
-bottom line. Every block you pop adds a ball to your next volley — and
-sometimes leaves a ★ bonus that bursts extra balls in all directions.
+bottom line. Every block you pop adds a ball to your next volley — and some
+leave a ★ bonus that bursts extra balls in all directions.
 
-**Play:** https://catsymptote.github.io/ball-shooter/
+**Play online:** <https://catsymptote.github.io/ball-shooter/>
+
+No install, no build, no dependencies — the whole game is one file
+(`index.html`). You can also just double-click `index.html` to play locally.
 
 ## Controls
 
 | Action | Mouse / touch | Keyboard |
 |---|---|---|
-| Aim & fire | Press above the line, drag to steer the stream | — |
-| Move launcher | Drag the slider at the bottom | ← / → |
-| End a stalled round | — | P |
+| Fire | **Press** above the launch line — the volley starts immediately | — |
+| Steer the stream | Keep holding and drag; release and press again to re-grab (while balls remain to fire) | Move the mouse |
+| Move launcher | Drag the slider below the launch line | ← / → |
+| End round early | Tap **End (P)** button (bottom-right, appears during flight) | P |
+| Skip a round (add rows, raise difficulty) | — | P while aiming |
 | Restart | — | R |
 
 ## Rules
 
 - Each ball hit deals 1 damage; a block pops when its counter reaches 0.
-- Every pop gives +1 permanent ball.
-- ~15% of popped blocks leave a ★ bonus: balls that touch it burst 8 balls outward.
-- Clearing the whole board = guaranteed bonus and a "BOARD CLEARED!" celebration.
-- A new row slides in each round (two per round from round 15); if the board is
-  sparse, extra catch-up rows are added.
-- Balls die of old age (10 s) or after going 4 s without hitting a block.
+- Every pop gives +1 permanent ball (Score and ball count are the same thing).
+- ~15% of popped blocks leave a ★ bonus; a ball touching it bursts extra balls
+  in all directions. Burst strength grows with the round. Clearing the whole
+  board guarantees one, and unused bonuses survive to the next round.
+- A new row slides in each round (two per round from round 15). If the board
+  gets sparse, extra catch-up rows are added. Blocks get stronger and the HP
+  spread widens as rounds progress.
+- Balls die of old age (10 s), after 4 s without hitting anything (once they
+  have hit something), or after 10 block hits ("SPENT").
 - Game over when a block reaches the launch line.
+
+## Settings
+
+The bar above the game has a 🔊/🔇 sound toggle and a volume slider (both
+remembered). The 🎵 **SOLO/MIX** button chooses how sound integrates with the
+phone: SOLO plays over the silent switch but pauses background music; MIX
+lets your music keep playing but obeys the silent switch.
 
 ## Install on iPhone
 
 Open the link in **Safari**, tap **Share → Add to Home Screen**. It launches
-full-screen with its own icon, like a native app.
-
-## Tech
-
-Single `index.html`, vanilla JS on `<canvas>`, no dependencies, no build step.
+full-screen with its own icon, like a native app. Updates deploy
+automatically — force-quit and reopen the app, and check the small version
+number under the score to confirm you have the latest build.

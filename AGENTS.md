@@ -1,0 +1,133 @@
+# AGENTS.md — context for AI agents working on Ball Shooter
+
+Read this before making changes. It contains the architecture, the design
+decisions (and *why*), the gotchas, and the deployment workflow.
+
+## What this is
+
+A Ballz/BBTAN-style browser game: aim from the bottom, fire a stream of balls,
+break numbered blocks before the wall reaches the launch line. Popped blocks
+grow your arsenal; some leave burst bonuses.
+
+- **Single file:** `index.html` (HTML + CSS + JS inline). No dependencies,
+  no build step, no framework.
+- **Deployed:** GitHub Pages, <https://catsymptote.github.io/ball-shooter/>
+  (repo `catsymptote/ball-shooter`, Pages serves from `main` root).
+- **Platforms:** desktop browser (primary dev), iPhone home-screen webapp
+  (touch + audio need special handling, see below).
+
+## Workflow for every change
+
+1. Edit `index.html`.
+2. Syntax check (no bundler, so at least do this):
+   ```sh
+   node --input-type=module -e "const fs=await import('fs');new Function(fs.readFileSync('index.html','utf8').match(/<script>([\s\S]*)<\/script>/)[1]);console.log('OK')"
+   ```
+3. **Bump `VERSION`** (const at top of file) — it renders in the HUD so Paul
+   can verify the webapp picked up the update on his phone.
+4. `git add -A && git commit -m "... (vX.Y.Z)" && git push` — push = deploy.
+   Pages serves within ~1 min; CDN cache may serve stale content up to 10 min.
+   On iPhone: force-quit the webapp, reopen, check the HUD version.
+5. Open the game in the browser after gameplay changes (`open index.html`).
+
+## Architecture
+
+Everything is in logical game coordinates: **480 × 810** (`VIEW_W`/`VIEW_H`).
+The canvas backing store is `CSS size × devicePixelRatio` and all drawing goes
+through `ctx.setTransform(viewScale, ...)`, so game code never thinks about
+pixels or resize. `resize()` recomputes on window resize/orientationchange.
+
+### Phases
+`phase`: `'aiming'` → `'flying'` → back to `'aiming'`, or `'over'`.
+- **aiming:** press above the launch line starts the volley (fires immediately);
+  drag in the bottom strip moves the launcher slider; ←/→ also move it.
+- **flying:** each ball reads the *live* aim (`aimAngle()`) at its launch
+  moment → the volley is a steerable stream. Pointer can release and re-press
+  to re-grab steering while `launchesQueued > 0`. Round ends only when
+  `balls.length === 0 && launchesQueued === 0` (or via early end).
+
+### Entities
+- **blocks:** `{col, row, hp, hp0}`. `hp0` = starting HP (used by impact-pitch
+  sound). Grid: 7 cols × 64px, rows 40px, 16 usable rows; block bottom at
+  `LAUNCH_Y` = game over. Color: `hsl(max(0, 200 - hp*4))` → blue (nearly
+  dead) to red (fresh).
+- **balls:** `{x, y, vx, vy, age, idleLeft, hits, temp}`. Death: age >
+  `BALL_LIFETIME` (10s), or `idleLeft <= 0` (idle timer only starts at first
+  block hit; burst balls start theirs at spawn), or `hits >= BALL_HITS` (10)
+  → "SPENT" animation. `temp: true` = bonus burst balls (never added to the
+  permanent count).
+- **tokens** (★ bonus): pulsing gold, 15% drop on pop + guaranteed on full
+  board clear. While `blocks.length === 0` they are **dormant** (balls pass
+  through) so a clear never wastes them; they ride the wall shift down.
+- **particles, floaters:** cosmetic.
+
+### Round transitions (`endRound`)
+1. `round++`; reset `clearAt`.
+2. Shift all blocks/tokens down `rowsToAdd` (1, or 2 from `TWO_ROW_ROUND`).
+3. **Top-up (catch-up):** `rowDebt` accumulator (fractional rows carry over).
+   Normal rows spawn at screen-top rows `0..rowsToAdd-1` (always free — old
+   blocks were shifted past them); **extra catch-up rows stack directly above
+   the wall's topmost block** and are dropped if there's no room.
+4. Game-over check, then `phase = 'aiming'`.
+
+**CRITICAL (bug history):** never spawn a block into a cell that may already
+contain one. Overlapping blocks hide each other (last-drawn wins, collision
+scans from array end), which produced the infamous "popped block turns into a
+fresh red one" illusion — fixed in v1.7.5. Blocks are only ever created in
+`spawnRow` (called from `endRound`/`reset`).
+
+### Board-clear
+When `blocks.length === 0`: celebration text + guaranteed token, but the round
+still ends the normal way (all balls gone). No timers. `endRoundEarly()`
+(P / End button) is gated: refuses while `launchesQueued > 0` ("Finish the
+stream first!") and flashes "ROUND ENDED" when it fires.
+
+### Audio
+WebAudio beeps (`beep(freq, dur, vol, type)`), gated by `settings.sound` and
+scaled by `settings.volume` (persisted in localStorage: `bs_sound`, `bs_vol`,
+`bs_mix`). iOS requires the context to be created/resumed **inside a user
+gesture** — `unlockAudio()` is called from `pointerdown`/`keydown` and plays a
+silent buffer. `navigator.audioSession.type`: `"playback"` (default; ignores
+silent switch, takes over phone audio) vs `"ambient"` (mixes with background
+music, obeys silent switch) — toggled by the 🎵 SOLO/MIX button (`bs_mix`).
+Impact pitch rises with block wear (`1 - hp/hp0`), duller for spent balls.
+
+### Input (Pointer Events — mouse and touch unified)
+- pointerdown above line: aim + `startLaunch()` (press = fire, release ≠ stop).
+- pointerdown during flying above line while balls remain queued: re-grab
+  steering.
+- pointerdown in bottom strip (`y > LAUNCH_Y - 12`) during aiming: launcher
+  slider drag.
+- Mouse always steers on hover. `heldKeys` set drives ←/→ at 340 px/s.
+- The "End (P)" button (`ENDROUND_BTN`, bottom-right, always visible during
+  flight, dimmed while streaming) hit-tests on pointerdown.
+
+## Tunables (const block, top of file)
+
+| Constant | Meaning |
+|---|---|
+| `ROW_SPAWN_CHANCE` / `SPAWN_GROWTH` / `MAX_SPAWN_CHANCE` | fill rate of new rows, growth/round, cap |
+| `HP_GROWTH` / `HP_SPREAD` | HP center per round; spread growth (triangular distribution around center) |
+| `TARGET_ROWS` / `MAX_EXTRA_ROWS` | catch-up: occupied-row level the game maintains; max extra rows/round |
+| `TWO_ROW_ROUND` | round from which 2 rows shift in per round |
+| `START_ROWS` | rows at run start (no catch-up) |
+| `BALL_SPEED` / `LAUNCH_STAGGER` | px/s; ms between balls (steering window = count × stagger) |
+| `BALL_LIFETIME` / `BALL_IDLE_TIME` / `BALL_HITS` | ball age cap; idle-after-hit timer; hits before "SPENT" |
+| `BONUS_CHANCE` / `BONUS_BALLS` / `BONUS_BALLS_GROWTH` / `BONUS_BALLS_MAX` | token drop rate; burst size (scales with round, capped) |
+| `CLEAR_TIME` — *removed* | board-clear timers were removed in v1.7.5's predecessor; round ends when balls are gone |
+| `STALL_TIMEOUT` | seconds without hits before End button brightens |
+| `CLEAR_*`/celebration | board-clear overlay is informational only |
+
+## Conventions
+- All tunables live in the const block at the top with a comment each.
+- Comments explain *why*, not *what*.
+- Bump `VERSION` on every gameplay-affecting push; put the version in the
+  commit message.
+- `score === ballCount - 1` always (both +1 per pop) — HUD shows only Score.
+- Paul tests on Mac (mouse + touchscreen laptop) and iPhone webapp; changes
+  should be usable one-handed on a phone.
+
+## Environment notes
+- Working dir: `/Users/paul/src/Ball-Shooter` (git repo, remote `origin`
+  via SSH). `gh` CLI authenticated as `catsymptote`.
+- macOS; `open index.html` opens the default browser for quick testing.
