@@ -95,8 +95,6 @@ const BONUS_CHANCE   = 0.15;     // chance a popped block leaves a bonus token
 const BONUS_BALLS    = 8;        // balls burst out when a token is hit
 const BONUS_R        = 13;       // bonus token radius
 const MAX_BALLS      = 250;      // hard cap for performance sanity
-const CLEAR_TIME     = 1.5;      // after the board is cleared, before round end (s)
-const SHOOT_GRACE    = 3.0;      // after the stream finishes, before round end (s)
 const TWO_ROW_ROUND  = 15;       // from this round on, 2 rows slide in per round
 const MAX_SPAWN_CHANCE = 0.85;   // cap for the growing block-spawn chance
 const START_ROWS     = 4;        // rows of blocks at the start of a run
@@ -104,7 +102,7 @@ const TARGET_ROWS    = 8;        // occupied-row level the game tries to maintai
 const MAX_EXTRA_ROWS = 3;        // most catch-up rows a single round can add
 const HP_GROWTH      = 1.6;      // block HP added per round (center of the distribution)
 const HP_SPREAD      = 0.35;     // how fast the HP range widens per round
-const VERSION        = "1.5.0";  // shown in the HUD so deployed updates are visible
+const VERSION        = "1.5.1";  // shown in the HUD so deployed updates are visible
 const BALL_LIFETIME  = 10;       // seconds before a ball dies of old age
 const BALL_IDLE_TIME = 4;        // on a hit, idle timer resets to max(remaining, this)
 const BALL_IDLE_FIRST = 7;       // idle timer a freshly shot ball starts with
@@ -149,7 +147,7 @@ let ballCount, round, score, phase;   // phase: 'aiming' | 'flying' | 'over'
 let launcherX, aimX, aimY;
 let launchTimer, ballsLaunched, launchesQueued;
 let time = 0, lastEventTime = 0, rowDebt = 0;
-let clearAt = null, shootDoneAt = null;   // board-clear / stream-end timestamps
+let clearAt = null;                       // time the board became clear (null = not)
 const STALL_TIMEOUT = 3;              // seconds without a hit before the hint shows
 let lastPopX = W / 2, lastPopY = GRID_Y + CELL_H * 2;   // where the last block popped
 
@@ -159,7 +157,7 @@ function reset() {
   phase = "aiming";
   launcherX = W / 2; aimX = W / 2; aimY = 100;
   launchTimer = 0; ballsLaunched = 0; launchesQueued = 0;
-  lastEventTime = 0; rowDebt = 0; clearAt = null; shootDoneAt = null;
+  lastEventTime = 0; rowDebt = 0; clearAt = null;
   for (let r = 0; r < START_ROWS; r++) spawnRow(r);
   round = 1;
 }
@@ -293,7 +291,6 @@ function startLaunch() {
   launchesQueued = ballCount;
   launchTimer = 0;
   lastEventTime = time;
-  shootDoneAt = null;
 }
 
 function fireOneBall() {
@@ -317,7 +314,6 @@ function endRoundEarly() {
 function endRound() {
   round++;
   clearAt = null;
-  shootDoneAt = null;
   const rowsToAdd = round >= TWO_ROW_ROUND ? 2 : 1;
 
   // shift everything down (tokens ride along with the wall)
@@ -454,7 +450,6 @@ function update(dt) {
       ballsLaunched++;
       launchTimer = LAUNCH_STAGGER;
       beep(440, 0.04, 0.06, "sine");
-      if (launchesQueued === 0) shootDoneAt = time;   // stream finished
     }
   }
 
@@ -475,9 +470,8 @@ function update(dt) {
         balls.splice(i, 1);
       }
     }
-    // board cleared: start the clear timer and spawn the guaranteed bonus,
-    // but keep playing - the stream may still be running and balls keep
-    // flying (they can still hit bonus tokens)
+    // board cleared: show the celebration and spawn the guaranteed bonus.
+    // The round still ends the normal way: when all balls are gone.
     if (blocks.length === 0 && clearAt === null) {
       clearAt = time;
       const ty = Math.min(lastPopY, GRID_Y + CELL_H * 4);
@@ -485,19 +479,8 @@ function update(dt) {
       beep(990, 0.2, 0.12, "triangle");
     }
 
-    if (blocks.length === 0) {
-      // round ends only when BOTH timers are done:
-      //   - SHOOT_GRACE since the stream finished shooting, and
-      //   - CLEAR_TIME since the board was cleared
-      const shootDone = shootDoneAt !== null && time - shootDoneAt >= SHOOT_GRACE;
-      const clearDone = clearAt !== null && time - clearAt >= CLEAR_TIME;
-      if (shootDone && clearDone) {
-        balls = [];                    // collect whatever is still flying
-        launchesQueued = 0;
-        endRound();
-      }
-    } else if (balls.length === 0 && launchesQueued === 0) {
-      endRound();                      // normal round end (board not clear)
+    if (balls.length === 0 && launchesQueued === 0) {
+      endRound();
     }
   }
 
@@ -564,7 +547,7 @@ function draw() {
   ctx.fillText(`Score: ${score}`, W - 16, 28);
   ctx.fillStyle = "#667";
   ctx.font = "11px system-ui";
-  ctx.fillText(`v${VERSION}`, W - 16, 44);
+  ctx.fillText(`v${VERSION}`, W - 16, 60);   // below the volley bar (y 40-45)
   ctx.fillStyle = "#eee";
 
   // volley indicator: full when aiming, drains as the stream fires
@@ -687,22 +670,15 @@ function draw() {
     ctx.fillText("End round (P)", b.x + b.w / 2, b.y + b.h / 2 + 5);
   }
 
-  // board-cleared celebration (while waiting for both timers)
+  // board-cleared celebration (balls still in flight)
   if (phase === "flying" && blocks.length === 0 && clearAt !== null) {
     ctx.fillStyle = "#fd5";
     ctx.textAlign = "center";
     ctx.font = "bold 34px system-ui";
     ctx.fillText("BOARD CLEARED!", W / 2, H / 2 - 10);
-    if (shootDoneAt !== null) {
-      const finish = Math.max(shootDoneAt + SHOOT_GRACE, clearAt + CLEAR_TIME);
-      ctx.font = "18px system-ui";
-      ctx.fillStyle = "#fff";
-      ctx.fillText(`Next wall in ${Math.max(0, finish - time).toFixed(1)}s`, W / 2, H / 2 + 24);
-    } else {
-      ctx.font = "18px system-ui";
-      ctx.fillStyle = "#fff";
-      ctx.fillText("Bonus incoming...", W / 2, H / 2 + 24);
-    }
+    ctx.font = "18px system-ui";
+    ctx.fillStyle = "#fff";
+    ctx.fillText("Bonus incoming...", W / 2, H / 2 + 24);
   }
 
   // game over overlay
