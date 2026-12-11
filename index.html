@@ -106,7 +106,7 @@ const START_ROWS     = 4;        // rows of blocks at the start of a run
 const TARGET_ROWS    = 8;        // occupied-row level the game tries to maintain
 const MAX_EXTRA_ROWS = 3;        // most catch-up rows a single round can add
 const HP_SPREAD      = 0.35;     // how fast the HP range widens per round
-const VERSION        = "1.7.0";  // shown in the HUD so deployed updates are visible
+const VERSION        = "1.7.1";  // shown in the HUD so deployed updates are visible
 const BALL_LIFETIME  = 10;       // seconds before a ball dies of old age
 const BALL_IDLE_TIME = 4;        // on a hit, idle timer resets to max(remaining, this)
 const BALL_HITS      = 10;       // block hits before a ball is spent
@@ -585,11 +585,10 @@ function draw() {
   ctx.fillStyle = "#eee";
   ctx.font = "bold 16px system-ui";
   ctx.textAlign = "left";
-  ctx.fillText(`Balls: ${ballCount}`, 16, 28);
+  ctx.fillText(`Score: ${score}`, 16, 28);   // score == ballCount - 1, so Balls is redundant
   ctx.textAlign = "center";
   ctx.fillText(`Round ${round}`, W / 2, 28);
   ctx.textAlign = "right";
-  ctx.fillText(`Score: ${score}`, W - 16, 28);
   ctx.fillStyle = "#667";
   ctx.font = "11px system-ui";
   ctx.fillText(`v${VERSION}`, W - 16, 60);   // below the volley bar (y 40-45)
@@ -815,7 +814,8 @@ const heldKeys = new Set();
 window.addEventListener("keydown", e => {
   unlockAudio();
   if (e.key === "p" || e.key === "P") {
-    if (phase === "flying") endRoundEarly();
+    if (phase === "flying") endRoundEarly();       // end the round early
+    else if (phase === "aiming") endRound();       // level skip: add rows now
   } else if (e.key === "r" || e.key === "R") {
     reset();
   } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
