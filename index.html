@@ -106,7 +106,7 @@ const START_ROWS     = 4;        // rows of blocks at the start of a run
 const TARGET_ROWS    = 8;        // occupied-row level the game tries to maintain
 const MAX_EXTRA_ROWS = 3;        // most catch-up rows a single round can add
 const HP_SPREAD      = 0.35;     // how fast the HP range widens per round
-const VERSION        = "1.7.1";  // shown in the HUD so deployed updates are visible
+const VERSION        = "1.7.2";  // shown in the HUD so deployed updates are visible
 const BALL_LIFETIME  = 10;       // seconds before a ball dies of old age
 const BALL_IDLE_TIME = 4;        // on a hit, idle timer resets to max(remaining, this)
 const BALL_HITS      = 10;       // block hits before a ball is spent
@@ -174,7 +174,8 @@ function newBlock(col, row) {
   // with rarer tough/weak outliers in both directions.
   const spread = 2 + round * HP_SPREAD;
   const tri = Math.random() + Math.random() - 1;      // -1..1, peaks at 0
-  return { col, row, hp: Math.max(1, Math.round(center + tri * spread)) };
+  const hp = Math.max(1, Math.round(center + tri * spread));
+  return { col, row, hp, hp0: hp };   // hp0 = starting HP, for sound/feedback
 }
 
 function spawnRow(row) {
@@ -420,7 +421,11 @@ function moveBall(ball, dt) {
                                    : BALL_IDLE_TIME;   // idle timer starts at first hit
       ball.hitOnce = true;
       ball.hits++;
-      beep(220 + Math.random() * 80, 0.03, 0.05);
+      // impact pitch rises as the block wears down (low thock -> high tink),
+      // and spent balls sound slightly duller
+      const wear = 1 - b.hp / Math.max(1, b.hp0);
+      const ballWear = (ball.hits || 0) / BALL_HITS;
+      beep(180 + 320 * wear * (1 - 0.3 * ballWear) + Math.random() * 20, 0.03, 0.05);
       if (b.hp <= 0) {
         const r2 = blockRect(b);
         const px = r2.x + r2.w / 2, py = r2.y + r2.h / 2;
