@@ -95,14 +95,15 @@ const BONUS_CHANCE   = 0.15;     // chance a popped block leaves a bonus token
 const BONUS_BALLS    = 8;        // balls burst out when a token is hit
 const BONUS_R        = 13;       // bonus token radius
 const MAX_BALLS      = 250;      // hard cap for performance sanity
-const CLEAR_TIME     = 1.0;      // celebration time when the board is cleared (s)
+const CLEAR_TIME     = 2.5;      // celebration time when the board is cleared (s)
 const TWO_ROW_ROUND  = 15;       // from this round on, 2 rows slide in per round
 const MAX_SPAWN_CHANCE = 0.85;   // cap for the growing block-spawn chance
 const START_ROWS     = 4;        // rows of blocks at the start of a run
 const TARGET_ROWS    = 8;        // occupied-row level the game tries to maintain
 const MAX_EXTRA_ROWS = 3;        // most catch-up rows a single round can add
-const HP_GROWTH      = 1.6;      // block HP added per round (was 1.1)
-const VERSION        = "1.4.0";  // shown in the HUD so deployed updates are visible
+const HP_GROWTH      = 1.6;      // block HP added per round (center of the distribution)
+const HP_SPREAD      = 0.35;     // how fast the HP range widens per round
+const VERSION        = "1.4.1";  // shown in the HUD so deployed updates are visible
 const BALL_LIFETIME  = 10;       // seconds before a ball dies of old age
 const BALL_IDLE_TIME = 4;        // on a hit, idle timer resets to max(remaining, this)
 const BALL_IDLE_FIRST = 7;       // idle timer a freshly shot ball starts with
@@ -163,7 +164,13 @@ function reset() {
 
 // ------------------------------ spawning ---------------------------------
 function newBlock(col, row) {
-  return { col, row, hp: Math.max(1, Math.round(round * HP_GROWTH + Math.random() * 2)) };
+  const center = round * HP_GROWTH;
+  // variability grows with the round: spread widens from ±2 early on.
+  // triangular distribution (sum of two randoms) = mostly near the center,
+  // with rarer tough/weak outliers in both directions.
+  const spread = 2 + round * HP_SPREAD;
+  const tri = Math.random() + Math.random() - 1;      // -1..1, peaks at 0
+  return { col, row, hp: Math.max(1, Math.round(center + tri * spread)) };
 }
 
 function spawnRow(row) {
