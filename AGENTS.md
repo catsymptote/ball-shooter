@@ -67,7 +67,11 @@ pixels or resize. `resize()` recomputes on window resize/orientationchange.
 3. **Top-up (catch-up):** `rowDebt` accumulator (fractional rows carry over).
    Normal rows spawn at screen-top rows `0..rowsToAdd-1` (always free — old
    blocks were shifted past them); **extra catch-up rows stack directly above
-   the wall's topmost block** and are dropped if there's no room.
+   the wall's topmost block** and are dropped if there's no room. Catch-up
+   rows trade HP for count based on board emptiness (`emptyFrac`): on an
+   empty board they spawn with HP × `EXTRA_HP_MULT` (0.5) and spread ×
+   `EXTRA_SPREAD_MULT` (1.5) — same total HP, more/weaker/more-varied blocks.
+   A nearly full board gets no extras (condensed).
 4. Game-over check, then `phase = 'aiming'`.
 
 **CRITICAL (bug history):** never spawn a block into a cell that may already
@@ -109,6 +113,7 @@ Impact pitch rises with block wear (`1 - hp/hp0`), duller for spent balls.
 | `ROW_SPAWN_CHANCE` / `SPAWN_GROWTH` / `MAX_SPAWN_CHANCE` | fill rate of new rows, growth/round, cap |
 | `HP_GROWTH` / `HP_SPREAD` | HP center per round; spread growth (triangular distribution around center) |
 | `TARGET_ROWS` / `MAX_EXTRA_ROWS` | catch-up: occupied-row level the game maintains; max extra rows/round |
+| `EXTRA_HP_MULT` / `EXTRA_SPREAD_MULT` | catch-up rows on an empty board: HP ×0.5, spread ×1.5 (full board = ×1) |
 | `TWO_ROW_ROUND` | round from which 2 rows shift in per round |
 | `START_ROWS` | rows at run start (no catch-up) |
 | `BALL_SPEED` / `LAUNCH_STAGGER` | px/s; ms between balls (steering window = count × stagger) |

@@ -104,9 +104,11 @@ const MAX_BALLS      = 250;      // hard cap for performance sanity
 const TWO_ROW_ROUND  = 15;       // from this round on, 2 rows slide in per round
 const START_ROWS     = 4;        // rows of blocks at the start of a run
 const TARGET_ROWS    = 8;        // occupied-row level the game tries to maintain
-const MAX_EXTRA_ROWS = 3;        // most catch-up rows a single round can add
+const MAX_EXTRA_ROWS = 5;        // most catch-up rows a single round can add
+const EXTRA_HP_MULT  = 0.5;      // catch-up rows on an EMPTY board: HP multiplier
+const EXTRA_SPREAD_MULT = 1.5;   // ...and HP-spread multiplier (more variability)
 const HP_SPREAD      = 0.35;     // how fast the HP range widens per round
-const VERSION        = "1.7.5";  // shown in the HUD so deployed updates are visible
+const VERSION        = "1.8.0";  // shown in the HUD so deployed updates are visible
 const BALL_LIFETIME  = 10;       // seconds before a ball dies of old age
 const BALL_IDLE_TIME = 4;        // on a hit, idle timer resets to max(remaining, this)
 const BALL_HITS      = 10;       // block hits before a ball is spent
@@ -168,27 +170,27 @@ function reset() {
 }
 
 // ------------------------------ spawning ---------------------------------
-function newBlock(col, row) {
-  const center = round * HP_GROWTH;
+function newBlock(col, row, hpMul = 1, spreadMul = 1) {
+  const center = round * HP_GROWTH * hpMul;
   // variability grows with the round: spread widens from ±2 early on.
   // triangular distribution (sum of two randoms) = mostly near the center,
   // with rarer tough/weak outliers in both directions.
-  const spread = 2 + round * HP_SPREAD;
+  const spread = (2 + round * HP_SPREAD) * spreadMul;
   const tri = Math.random() + Math.random() - 1;      // -1..1, peaks at 0
   const hp = Math.max(1, Math.round(center + tri * spread));
   return { col, row, hp, hp0: hp };   // hp0 = starting HP, for sound/feedback
 }
 
-function spawnRow(row) {
+function spawnRow(row, hpMul = 1, spreadMul = 1) {
   // spawn chance creeps up as the game goes on
   const chance = Math.min(MAX_SPAWN_CHANCE, ROW_SPAWN_CHANCE + round * SPAWN_GROWTH);
   for (let c = 0; c < COLS; c++) {
     if (Math.random() > chance) continue;
-    blocks.push(newBlock(c, row));
+    blocks.push(newBlock(c, row, hpMul, spreadMul));
   }
   // never leave a new row empty
   if (!blocks.some(b => b.row === row)) {
-    blocks.push(newBlock(Math.floor(Math.random() * COLS), row));
+    blocks.push(newBlock(Math.floor(Math.random() * COLS), row, hpMul, spreadMul));
   }
 }
 
@@ -367,11 +369,15 @@ function endRound() {
   rowDebt -= newRows;
 
   for (let i = 0; i < rowsToAdd; i++) spawnRow(i);      // always free (old blocks moved past them)
+  // sparse board: catch-up rows trade HP for count - more rows of weaker,
+  // more variable blocks (same total HP); a full board condenses instead.
+  const hpMul = 1 - (1 - EXTRA_HP_MULT) * emptyFrac;
+  const spreadMul = 1 + (EXTRA_SPREAD_MULT - 1) * emptyFrac;
   const top = blocks.length ? Math.min(...blocks.map(b => b.row)) : 0;
   for (let i = 1; i <= newRows - rowsToAdd; i++) {
     const r = top - i;
     if (r < rowsToAdd) break;            // no room above the wall - drop the surplus
-    spawnRow(r);
+    spawnRow(r, hpMul, spreadMul);
   }
 
   shiftOffset = rowsToAdd * CELL_H;      // animate the wall sliding into place
