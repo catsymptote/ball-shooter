@@ -41,6 +41,16 @@ remembered). The 🎵 **SOLO/MIX** button chooses how sound integrates with the
 phone: SOLO plays over the silent switch but pauses background music; MIX
 lets your music keep playing but obeys the silent switch.
 
+## Saving
+
+Runs save automatically at each round boundary and resume when you reopen the
+game (mid-round physics is not saved — you resume from the last completed
+round). Finishing a run records it in the **local top-10 leaderboard**, shown
+on the game-over screen; your best score is always in the HUD. Everything is
+stored in the browser's localStorage on your device — it survives app updates,
+but there is no server-side storage, and clearing website data erases it.
+Starting a new run (R / tapping after game over) discards the saved run.
+
 ## Install on iPhone
 
 Open the link in **Safari**, tap **Share → Add to Home Screen**. It launches

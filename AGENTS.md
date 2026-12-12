@@ -137,6 +137,21 @@ Impact pitch rises with block wear (`1 - hp/hp0`), duller for spent balls.
 - Paul tests on Mac (mouse + touchscreen laptop) and iPhone webapp; changes
   should be usable one-handed on a phone.
 
+### Persistence (localStorage — client-side only, Pages has no backend)
+- Keys: `bs_save` (resumable run snapshot), `bs_scores` (top-10 leaderboard),
+  plus the settings keys above. `SAVE_VERSION` guards the save schema; a
+  mismatched/invalid save is discarded on resume.
+- `persistRun()` snapshots the run at round boundaries (called from `endRound`
+  and on `visibilitychange` while aiming). `tryResume()` restores it at boot
+  (after `reset()`, so entities are initialized). Mid-round physics (ball
+  positions) is NOT saved — resuming means "start of the round you were in".
+- `recordRun()` (game over only) inserts the run into the top-10, computes the
+  rank, stores `lastRun` for the game-over overlay, and clears `bs_save`.
+- `reset()` clears `bs_save` (a new run invalidates the old one).
+- localStorage is origin-keyed: survives app updates and reboots; wiped only
+  by clearing website data. Home-screen webapp storage is separate from
+  Safari's.
+
 ## Environment notes
 - Working dir: `/Users/paul/src/Ball-Shooter` (git repo, remote `origin`
   via SSH). `gh` CLI authenticated as `catsymptote`.

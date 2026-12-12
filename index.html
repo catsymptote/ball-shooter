@@ -108,7 +108,7 @@ const MAX_EXTRA_ROWS = 5;        // most catch-up rows a single round can add
 const EXTRA_HP_MULT  = 0.5;      // catch-up rows on an EMPTY board: HP multiplier
 const EXTRA_SPREAD_MULT = 1.5;   // ...and HP-spread multiplier (more variability)
 const HP_SPREAD      = 0.35;     // how fast the HP range widens per round
-const VERSION        = "1.8.1";  // shown in the HUD so deployed updates are visible
+const VERSION        = "1.9.0";  // shown in the HUD so deployed updates are visible
 const BALL_LIFETIME  = 10;       // seconds before a ball dies of old age
 const BALL_IDLE_TIME = 4;        // on a hit, idle timer resets to max(remaining, this)
 const BALL_HITS      = 10;       // block hits before a ball is spent
@@ -167,6 +167,7 @@ function reset() {
   lastEventTime = 0; rowDebt = 0; clearAt = null;
   for (let r = 0; r < START_ROWS; r++) spawnRow(r);
   round = 1;
+  clearSave();                         // starting over invalidates any saved run
 }
 
 // ------------------------------ spawning ---------------------------------
@@ -285,6 +286,61 @@ mixBtn.addEventListener("click", () => {
 
 refreshControls();
 
+// ----------------------------- persistence -------------------------------
+// Client-side only (Pages has no backend): localStorage, keyed by origin.
+// It survives app updates - only clearing website data erases it.
+const SAVE_KEY = "bs_save", SCORES_KEY = "bs_scores", SAVE_VERSION = 2;
+let bestScore = 0;
+let lastRun = null;                    // leaderboard entry of the ended run
+
+function loadJSON(key) {
+  try { const s = localStorage.getItem(key); return s ? JSON.parse(s) : null; }
+  catch (e) { return null; }
+}
+function saveJSON(key, val) {
+  try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {}
+}
+function clearSave() { try { localStorage.removeItem(SAVE_KEY); } catch (e) {} }
+
+// snapshot the run at a round boundary (mid-round physics is not saved)
+function persistRun() {
+  if (phase === "over") return;
+  saveJSON(SAVE_KEY, {
+    v: SAVE_VERSION, round, score, ballCount, rowDebt, launcherX,
+    lastPopX, lastPopY,
+    blocks: blocks.map(b => ({ ...b })),
+    tokens: tokens.map(t => ({ x: t.x, y: t.y })),
+  });
+}
+
+function tryResume() {
+  const s = loadJSON(SAVE_KEY);
+  if (!s || s.v !== SAVE_VERSION || !Array.isArray(s.blocks) || s.blocks.length === 0) {
+    return false;
+  }
+  round = s.round; score = s.score; ballCount = s.ballCount;
+  rowDebt = s.rowDebt || 0; launcherX = s.launcherX ?? W / 2;
+  lastPopX = s.lastPopX ?? W / 2; lastPopY = s.lastPopY ?? GRID_Y + CELL_H * 2;
+  blocks = s.blocks;
+  tokens = (s.tokens || []).map(t => ({ x: t.x, y: t.y, phase: 0 }));
+  clearAt = null;
+  phase = "aiming";
+  return true;
+}
+
+// record a finished run in the local top-10; returns nothing, stores overlay data
+function recordRun() {
+  const entry = { score, round, date: new Date().toISOString().slice(0, 10) };
+  const list = loadJSON(SCORES_KEY) || [];
+  list.push(entry);
+  list.sort((a, b) => b.score - a.score);
+  const rank = list.indexOf(entry) + 1;
+  saveJSON(SCORES_KEY, list.slice(0, 10));
+  bestScore = Math.max(bestScore, entry.score);
+  lastRun = { entry, rank, top: list.slice(0, 5) };
+  clearSave();                         // a finished run is no longer resumable
+}
+
 // ------------------------------ effects ----------------------------------
 function burstParticles(x, y, color) {
   for (let i = 0; i < 10; i++) {
@@ -382,11 +438,13 @@ function endRound() {
     const r = blockRect(b);
     if (r.y + r.h >= LAUNCH_Y) {
       phase = "over";
+      recordRun();
       beep(90, 0.6, 0.15, "sawtooth");
       return;
     }
   }
   phase = "aiming";
+  persistRun();
 }
 
 // ------------------------------- physics ---------------------------------
@@ -616,6 +674,7 @@ function draw() {
   ctx.textAlign = "center";
   ctx.fillText(`Round ${round}`, W / 2, 28);
   ctx.textAlign = "right";
+  ctx.fillText(`Best: ${bestScore}`, W - 16, 28);
   ctx.fillStyle = "#667";
   ctx.font = "11px system-ui";
   ctx.fillText(`v${VERSION}`, W - 16, 60);   // below the volley bar (y 40-45)
@@ -764,12 +823,29 @@ function draw() {
     ctx.fillStyle = "#fff";
     ctx.textAlign = "center";
     ctx.font = "bold 36px system-ui";
-    ctx.fillText("GAME OVER", W / 2, H / 2 - 30);
+    ctx.fillText("GAME OVER", W / 2, H / 2 - 60);
     ctx.font = "20px system-ui";
-    ctx.fillText(`Score: ${score}   Round: ${round}`, W / 2, H / 2 + 8);
+    ctx.fillText(`Score: ${score}   Round: ${round}`, W / 2, H / 2 - 24);
+    if (lastRun) {
+      ctx.font = "bold 15px system-ui";
+      ctx.fillStyle = "#fd5";
+      ctx.fillText(lastRun.rank === 1 ? "NEW LOCAL BEST!"
+                   : `Local rank: #${lastRun.rank}`, W / 2, H / 2 + 8);
+      ctx.font = "bold 15px system-ui";
+      ctx.fillStyle = "#ccc";
+      ctx.fillText("LOCAL TOP 5", W / 2, H / 2 + 48);
+      ctx.font = "14px system-ui";
+      lastRun.top.forEach((e, i) => {
+        const mine = e.score === lastRun.entry.score &&
+                     e.round === lastRun.entry.round &&
+                     e.date === lastRun.entry.date;
+        ctx.fillStyle = mine ? "#fd5" : "#aaa";
+        ctx.fillText(`${i + 1}.   ${e.score}   (round ${e.round})`, W / 2, H / 2 + 74 + i * 20);
+      });
+    }
     ctx.font = "16px system-ui";
     ctx.fillStyle = "#aaa";
-    ctx.fillText("Click or press R to restart", W / 2, H / 2 + 44);
+    ctx.fillText("Tap or press R to restart", W / 2, H / 2 + 200);
   }
 }
 
@@ -842,6 +918,11 @@ canvas.addEventListener("pointercancel", () => {
 
 const heldKeys = new Set();
 
+// safety save when the app goes to the background mid-session
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && phase === "aiming") persistRun();
+});
+
 window.addEventListener("keydown", e => {
   unlockAudio();
   if (e.key === "p" || e.key === "P") {
@@ -869,6 +950,9 @@ function frame(now) {
 }
 
 reset();
+const savedScores = loadJSON(SCORES_KEY);
+bestScore = savedScores && savedScores.length ? savedScores[0].score : 0;
+if (tryResume()) floatText(W / 2, H / 2 - 60, "Run resumed", "#fd5");
 requestAnimationFrame(frame);
 </script>
 </body>
