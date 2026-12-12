@@ -100,11 +100,13 @@ Impact pitch rises with block wear (`1 - hp/hp0`), duller for spent balls.
 - pointerdown above line: aim + `startLaunch()` (press = fire, release ≠ stop).
 - pointerdown during flying above line while balls remain queued: re-grab
   steering.
-- pointerdown in bottom strip (`y > LAUNCH_Y - 12`) during aiming: launcher
-  slider drag.
-- Mouse always steers on hover. `heldKeys` set drives ←/→ at 340 px/s.
-- The "End (P)" button (`ENDROUND_BTN`, bottom-right, always visible during
-  flight, dimmed while streaming) hit-tests on pointerdown.
+- pointerdown in bottom strip (`y > LAUNCH_Y - 12`) during aiming **or flying**:
+  launcher slider drag (the launcher can be moved mid-stream — it is read at
+  each ball's fire moment).
+- Mouse always steers on hover. `heldKeys` set drives ←/→ at 340 px/s (also
+  during flight).
+- The "End (P)" button (`ENDROUND_BTN`, bottom-right, always visible and
+  always usable during flight) hit-tests on pointerdown; a stall brightens it.
 
 ## Tunables (const block, top of file)
 
@@ -128,6 +130,9 @@ Impact pitch rises with block wear (`1 - hp/hp0`), duller for spent balls.
 - Comments explain *why*, not *what*.
 - Bump `VERSION` on every gameplay-affecting push; put the version in the
   commit message.
+- **End every reply with the version transition on its own line**, e.g.
+  `v1.8.0 → v1.8.1` — even for non-gameplay changes (use the current version
+  on both sides if nothing was bumped).
 - `score === ballCount - 1` always (both +1 per pop) — HUD shows only Score.
 - Paul tests on Mac (mouse + touchscreen laptop) and iPhone webapp; changes
   should be usable one-handed on a phone.

@@ -108,7 +108,7 @@ const MAX_EXTRA_ROWS = 5;        // most catch-up rows a single round can add
 const EXTRA_HP_MULT  = 0.5;      // catch-up rows on an EMPTY board: HP multiplier
 const EXTRA_SPREAD_MULT = 1.5;   // ...and HP-spread multiplier (more variability)
 const HP_SPREAD      = 0.35;     // how fast the HP range widens per round
-const VERSION        = "1.8.0";  // shown in the HUD so deployed updates are visible
+const VERSION        = "1.8.1";  // shown in the HUD so deployed updates are visible
 const BALL_LIFETIME  = 10;       // seconds before a ball dies of old age
 const BALL_IDLE_TIME = 4;        // on a hit, idle timer resets to max(remaining, this)
 const BALL_HITS      = 10;       // block hits before a ball is spent
@@ -335,11 +335,6 @@ function fireOneBall() {
 
 // ------------------------------ round end --------------------------------
 function endRoundEarly() {
-  // never end while the stream is still shooting
-  if (launchesQueued > 0) {
-    floatText(W / 2, LAUNCH_Y - 40, "Finish the stream first!", "#fff");
-    return;
-  }
   // make it obvious when this fires (e.g. an accidental button tap)
   floatText(W / 2, H / 2 - 60, "ROUND ENDED", "#fd5");
   balls = [];
@@ -505,8 +500,8 @@ function moveBall(ball, dt) {
 function update(dt) {
   time += dt;
 
-  // arrow keys slide the launcher while aiming
-  if (phase === "aiming") {
+  // arrow keys slide the launcher - before or during the stream
+  if (phase === "aiming" || phase === "flying") {
     const step = 340 * dt;
     if (heldKeys.has("ArrowLeft"))  launcherX = clampLaunchX(launcherX - step);
     if (heldKeys.has("ArrowRight")) launcherX = clampLaunchX(launcherX + step);
@@ -734,24 +729,18 @@ function draw() {
   }
   ctx.globalAlpha = 1;
 
-  // "End round" button: always visible while balls are in flight (tap it,
-  // or press P). Dimmed while the stream is still firing; brightens when
-  // the round has stalled.
+  // "End round" button: always visible and always usable while balls are in
+  // flight (tap it, or press P). Brightens when the round has stalled.
   if (phase === "flying") {
     const b = ENDROUND_BTN;
-    const streaming = launchesQueued > 0;
-    const stalled = !streaming && balls.length > 0 && time - lastEventTime > STALL_TIMEOUT;
-    ctx.fillStyle = stalled ? "rgba(255,255,255,0.22)"
-                  : streaming ? "rgba(255,255,255,0.04)"
-                  : "rgba(255,255,255,0.08)";
+    const stalled = balls.length > 0 && time - lastEventTime > STALL_TIMEOUT;
+    ctx.fillStyle = stalled ? "rgba(255,255,255,0.22)" : "rgba(255,255,255,0.08)";
     ctx.beginPath();
     ctx.roundRect(b.x, b.y, b.w, b.h, 6);
     ctx.fill();
-    ctx.strokeStyle = stalled ? "rgba(255,255,255,0.6)"
-                    : streaming ? "rgba(255,255,255,0.12)"
-                    : "rgba(255,255,255,0.25)";
+    ctx.strokeStyle = stalled ? "rgba(255,255,255,0.6)" : "rgba(255,255,255,0.25)";
     ctx.stroke();
-    ctx.fillStyle = streaming ? "rgba(255,255,255,0.3)" : "rgba(255,255,255,0.85)";
+    ctx.fillStyle = "rgba(255,255,255,0.85)";
     ctx.font = "12px system-ui";
     ctx.textAlign = "center";
     ctx.fillText("End (P)", b.x + b.w / 2, b.y + b.h / 2 + 4);
@@ -805,16 +794,18 @@ canvas.addEventListener("pointerdown", e => {
   unlockAudio();
   const p = pointerPos(e);
   if (phase === "over") { reset(); return; }
-  // "End round" button (touch equivalent of the P key)
+  // "End round" button (touch equivalent of the P key) - always usable
   if (phase === "flying") {
     if (p.x >= ENDROUND_BTN.x && p.x <= ENDROUND_BTN.x + ENDROUND_BTN.w &&
         p.y >= ENDROUND_BTN.y && p.y <= ENDROUND_BTN.y + ENDROUND_BTN.h) {
       endRoundEarly();
       return;
     }
-    // re-grab the stream: press/hold above the line to steer again
-    // (release and press again as often as you like while balls remain)
-    if (launchesQueued > 0 && p.y <= LAUNCH_Y - 12) {
+    // mid-stream: bottom strip moves the launcher, above the line re-grabs steering
+    if (p.y > LAUNCH_Y - 12) {
+      sliderPointer = e.pointerId;
+      launcherX = clampLaunchX(p.x);
+    } else if (launchesQueued > 0) {
       aimPointer = e.pointerId;
       aimX = p.x; aimY = p.y;
     }
