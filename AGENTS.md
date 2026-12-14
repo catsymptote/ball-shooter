@@ -133,6 +133,9 @@ Impact pitch rises with block wear (`1 - hp/hp0`), duller for spent balls.
 - **End every reply with the version transition on its own line**, e.g.
   `v1.8.0 → v1.8.1` — even for non-gameplay changes (use the current version
   on both sides if nothing was bumped).
+- **Update AGENTS.md and README.md in the same commit** whenever a change
+  affects behavior, controls, rules, or tunables — AGENTS.md for mechanics/
+  architecture, README.md for anything a player would notice.
 - `score === ballCount - 1` always (both +1 per pop) — HUD shows only Score.
 - Paul tests on Mac (mouse + touchscreen laptop) and iPhone webapp; changes
   should be usable one-handed on a phone.

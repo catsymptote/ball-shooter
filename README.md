@@ -15,8 +15,8 @@ No install, no build, no dependencies — the whole game is one file
 |---|---|---|
 | Fire | **Press** above the launch line — the volley starts immediately | — |
 | Steer the stream | Keep holding and drag; release and press again to re-grab (while balls remain to fire) | Move the mouse |
-| Move launcher | Drag the slider below the launch line | ← / → |
-| End round early | Tap **End (P)** button (bottom-right, appears during flight) | P |
+| Move launcher | Drag the slider below the launch line — works during the stream too | ← / → (also during the stream) |
+| End round early | Tap **End (P)** button (bottom-right, always visible during flight) | P |
 | Skip a round (add rows, raise difficulty) | — | P while aiming |
 | Restart | — | R |
 
@@ -28,8 +28,10 @@ No install, no build, no dependencies — the whole game is one file
   in all directions. Burst strength grows with the round. Clearing the whole
   board guarantees one, and unused bonuses survive to the next round.
 - A new row slides in each round (two per round from round 15). If the board
-  gets sparse, extra catch-up rows are added. Blocks get stronger and the HP
-  spread widens as rounds progress.
+  gets sparse, extra catch-up rows are added — on a very empty board these are
+  **weaker and more numerous** (same total HP, more variety); a nearly full
+  board just gets the normal rows. Block HP grows and its spread widens as
+  rounds progress.
 - Balls die of old age (10 s), after 4 s without hitting anything (once they
   have hit something), or after 10 block hits ("SPENT").
 - Game over when a block reaches the launch line.
