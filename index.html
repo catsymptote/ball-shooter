@@ -79,6 +79,7 @@
     <button id="mixBtn" title="Mix with background audio (music keeps playing; silent switch applies)">🎵</button>
     <button id="retainBtn" title="Keep unfired balls when a round ends early (they join the next volley)">♻</button>
     <button id="staticBtn" title="Lock the aim at the moment you press - no steering mid-stream (launcher still moves)">🎯</button>
+    <button id="holdBtn" title="Hold to fire, release to pause the stream (press again to resume)">⏯</button>
     <!-- future controls go here -->
   </div>
   <canvas id="game" width="480" height="810"></canvas>
@@ -113,7 +114,7 @@ const MAX_EXTRA_ROWS = 5;        // most catch-up rows a single round can add
 const EXTRA_HP_MULT  = 0.5;      // catch-up rows on an EMPTY board: HP multiplier
 const EXTRA_SPREAD_MULT = 1.5;   // ...and HP-spread multiplier (more variability)
 const HP_SPREAD      = 0.35;     // how fast the HP range widens per round
-const VERSION        = "1.11.2";  // shown in the HUD so deployed updates are visible
+const VERSION        = "1.12.0";  // shown in the HUD so deployed updates are visible
 const BALL_LIFETIME  = 10;       // seconds before a ball dies of old age
 const BALL_IDLE_TIME = 4;        // on a hit, idle timer resets to max(remaining, this)
 const BALL_HITS      = 10;       // block hits before a ball is spent
@@ -161,6 +162,7 @@ let launcherX, aimX, aimY;
 let launchTimer, ballsLaunched, launchesQueued;
 let carriedBalls = 0;                     // unfired balls saved for the next volley (♻ KEEP)
 let lockedAngle = -Math.PI / 2;           // aim frozen at press (🎯 LOCK)
+let firingHeld = false;                   // aim pointer currently down (⏯ HOLD gates firing)
 let time = 0, lastEventTime = 0, rowDebt = 0;
 let clearAt = null;                       // time the board became clear (null = not)
 let shiftOffset = 0;                      // visual: remaining px of the wall-shift slide
@@ -173,7 +175,7 @@ function reset() {
   phase = "aiming";
   launcherX = W / 2; aimX = W / 2; aimY = 100;
   launchTimer = 0; ballsLaunched = 0; launchesQueued = 0;
-  carriedBalls = 0; lockedAngle = -Math.PI / 2;
+  carriedBalls = 0; lockedAngle = -Math.PI / 2; firingHeld = false;
   lastEventTime = 0; rowDebt = 0; clearAt = null;
   for (let r = 0; r < START_ROWS; r++) spawnRow(r);
   round = 1;
@@ -235,13 +237,14 @@ function unlockAudio() {
 }
 
 // persisted user preferences
-const settings = { sound: true, volume: 0.7, mixAudio: false, retain: false, staticAim: false };
+const settings = { sound: true, volume: 0.7, mixAudio: false, retain: false, staticAim: false, hold: false };
 try {
   settings.sound    = localStorage.getItem("bs_sound") !== "0";
   settings.volume   = Math.min(1, Math.max(0, parseFloat(localStorage.getItem("bs_vol")) || 0.7));
   settings.mixAudio = localStorage.getItem("bs_mix") === "1";
   settings.retain   = localStorage.getItem("bs_retain") === "1";
   settings.staticAim = localStorage.getItem("bs_static") === "1";
+  settings.hold      = localStorage.getItem("bs_hold") === "1";
 } catch (e) { /* storage unavailable - defaults */ }
 
 function beep(freq, dur = 0.05, vol = 0.08, type = "square") {
@@ -264,6 +267,7 @@ const volLabel  = document.getElementById("volLabel");
 const mixBtn   = document.getElementById("mixBtn");
 const retainBtn = document.getElementById("retainBtn");
 const staticBtn = document.getElementById("staticBtn");
+const holdBtn   = document.getElementById("holdBtn");
 
 function refreshControls() {
   muteBtn.textContent = settings.sound ? "🔊" : "🔇";
@@ -272,6 +276,7 @@ function refreshControls() {
   mixBtn.textContent = settings.mixAudio ? "🎵 MIX" : "🎵 SOLO";
   retainBtn.textContent = settings.retain ? "♻ KEEP" : "♻ LOSE";
   staticBtn.textContent = settings.staticAim ? "🎯 LOCK" : "🎯 FREE";
+  holdBtn.textContent   = settings.hold ? "⏯ HOLD" : "⏯ TAP";
 }
 
 muteBtn.addEventListener("click", () => {
@@ -308,6 +313,13 @@ staticBtn.addEventListener("click", () => {
   persistSetting("bs_static", settings.staticAim);
   refreshControls();
   if (settings.sound) beep(settings.staticAim ? 660 : 330, 0.08, 0.12, "triangle");
+});
+
+holdBtn.addEventListener("click", () => {
+  settings.hold = !settings.hold;
+  persistSetting("bs_hold", settings.hold);
+  refreshControls();
+  if (settings.sound) beep(settings.hold ? 660 : 330, 0.08, 0.12, "triangle");
 });
 
 mixBtn.addEventListener("click", () => {
@@ -365,9 +377,10 @@ function tryResume() {
 
 // record a finished run in the local top-10; returns nothing, stores overlay data
 function recordRun() {
-  // m = bit flags of the rules toggles the run used (1 = ♻ KEEP, 2 = 🎯 LOCK),
-  // so leaderboard entries stay comparable at a glance
-  const m = (settings.retain ? 1 : 0) | (settings.staticAim ? 2 : 0);
+  // m = bit flags of the rules toggles the run used (1 = ♻ KEEP, 2 = 🎯 LOCK,
+  // 4 = ⏯ HOLD), so leaderboard entries stay comparable at a glance
+  const m = (settings.retain ? 1 : 0) | (settings.staticAim ? 2 : 0) |
+            (settings.hold ? 4 : 0);
   const entry = { score, round, date: new Date().toISOString().slice(0, 10), m };
   const list = loadJSON(SCORES_KEY) || [];
   list.push(entry);
@@ -627,8 +640,13 @@ function update(dt) {
     if (heldKeys.has("ArrowRight")) launcherX = clampLaunchX(launcherX + step);
   }
 
-  // staggered launching
-  if (phase === "flying" && launchesQueued > 0) {
+  // staggered launching. With ⏯ HOLD the stream only fires while the aim
+  // pointer is held down: release = pause (balls in flight keep bouncing),
+  // press above the line = resume. If every in-flight ball is gone while
+  // paused, the stream resumes on its own - a held pause with a full queue
+  // and an empty screen would otherwise dead-lock the round.
+  if (phase === "flying" && launchesQueued > 0 &&
+      (!settings.hold || firingHeld || balls.length === 0)) {
     launchTimer -= dt * 1000;
     if (launchTimer <= 0) {
       fireOneBall();
@@ -753,9 +771,9 @@ function draw() {
   ctx.font = "11px system-ui";
   ctx.fillText(`v${VERSION}`, W - 16, 66);   // below the volley bar (y 48-53)
   // active rules toggles, so a glance tells you which game you're playing
-  if (settings.retain || settings.staticAim) {
-    const tags = [settings.retain && "KEEP", settings.staticAim && "LOCK"]
-      .filter(Boolean).join(" ");
+  if (settings.retain || settings.staticAim || settings.hold) {
+    const tags = [settings.retain && "KEEP", settings.staticAim && "LOCK",
+                  settings.hold && "HOLD"].filter(Boolean).join(" ");
     ctx.fillStyle = "#7a8";
     ctx.textAlign = "left";
     ctx.fillText(tags, 16, 66);
@@ -933,7 +951,7 @@ function draw() {
       if (lastRun.top.some(e => e.m)) {
         ctx.font = "12px system-ui";
         ctx.fillStyle = "#777";
-        ctx.fillText("* played with modified rules (keep balls / locked aim)",
+        ctx.fillText("* played with modified rules (keep / locked aim / hold)",
                      W / 2, H / 2 + 176);
       }
     }
@@ -981,6 +999,7 @@ canvas.addEventListener("pointerdown", e => {
     } else if (launchesQueued > 0) {
       aimPointer = e.pointerId;
       aimX = p.x; aimY = p.y;
+      firingHeld = true;                 // ⏯ HOLD: re-grabbing steering resumes fire
     }
     return;
   }
@@ -990,6 +1009,7 @@ canvas.addEventListener("pointerdown", e => {
   } else if (phase === "aiming" && p.y <= LAUNCH_Y - 12) {
     aimPointer = e.pointerId;
     aimX = p.x; aimY = p.y;
+    firingHeld = true;                   // ⏯ HOLD: fire while held
     startLaunch();
   }
 });
@@ -1005,12 +1025,19 @@ canvas.addEventListener("pointermove", e => {
 
 canvas.addEventListener("pointerup", e => {
   if (e.pointerId === sliderPointer) sliderPointer = null;
-  if (e.pointerId === aimPointer) aimPointer = null;
+  if (e.pointerId === aimPointer) {
+    aimPointer = null;
+    if (firingHeld && settings.hold && launchesQueued > 0 && balls.length > 0) {
+      floatText(W / 2, LAUNCH_Y - 40, "PAUSED - press to fire", "#7df");
+    }
+    firingHeld = false;
+  }
 });
 
 canvas.addEventListener("pointercancel", () => {
   sliderPointer = null;
   aimPointer = null;
+  firingHeld = false;
 });
 
 const heldKeys = new Set();

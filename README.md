@@ -56,8 +56,11 @@ Two rule toggles (also remembered, changeable anytime — even mid-stream):
 - 🎯 **LOCK/FREE** — LOCK freezes the aim at the moment you press: the whole
   volley fires at that exact angle with no steering. The launcher slider
   still works mid-stream; only the direction is locked.
+- ⏯ **HOLD/TAP** — HOLD fires the stream only while you hold the button
+  down; release pauses it (balls already out keep bouncing), press again to
+  resume while balls remain to fire. TAP is the classic fire-and-forget.
 
-When either is on, the HUD shows small KEEP/LOCK tags, and leaderboard runs
+When any is on, the HUD shows small KEEP/LOCK/HOLD tags, and leaderboard runs
 played with modified rules get an asterisk (*) on the game-over screen.
 
 ## Saving

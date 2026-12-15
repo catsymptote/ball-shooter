@@ -113,6 +113,13 @@ not modes — leaderboard entries record them as a bit flag `m` (1 = retain,
   slider stays movable mid-stream — only the direction is locked. Toggling
   LOCK on mid-stream freezes remaining balls at the press-time angle; off
   returns to live steering.
+- **⏯ HOLD (`settings.hold`):** the stream only fires while the aim pointer
+  is held down. Release pauses it (in-flight balls keep bouncing), pressing
+  above the line resumes while balls remain queued. If all in-flight balls
+  are gone while paused, the stream resumes by itself (otherwise a held
+  pause with a full queue would dead-lock the round). `firingHeld` tracks
+  the aim pointer's state, set at volley start and on mid-stream re-grab,
+  cleared on pointerup/cancel; launchTimer only ticks while actually firing.
 - The volley indicator drains as a fraction of the **current volley**
   (`ballsLaunched + launchesQueued`), so a banked ♻ KEEP volley - which is
   bigger than `ballCount` - drains all the way to empty.
