@@ -77,6 +77,8 @@
     <input id="volSlider" type="range" min="0" max="100" value="70">
     <span id="volLabel">70%</span>
     <button id="mixBtn" title="Mix with background audio (music keeps playing; silent switch applies)">🎵</button>
+    <button id="retainBtn" title="Keep unfired balls when a round ends early (they join the next volley)">♻</button>
+    <button id="staticBtn" title="Lock the aim at the moment you press - no steering mid-stream (launcher still moves)">🎯</button>
     <!-- future controls go here -->
   </div>
   <canvas id="game" width="480" height="810"></canvas>
@@ -108,7 +110,7 @@ const MAX_EXTRA_ROWS = 5;        // most catch-up rows a single round can add
 const EXTRA_HP_MULT  = 0.5;      // catch-up rows on an EMPTY board: HP multiplier
 const EXTRA_SPREAD_MULT = 1.5;   // ...and HP-spread multiplier (more variability)
 const HP_SPREAD      = 0.35;     // how fast the HP range widens per round
-const VERSION        = "1.9.0";  // shown in the HUD so deployed updates are visible
+const VERSION        = "1.10.0";  // shown in the HUD so deployed updates are visible
 const BALL_LIFETIME  = 10;       // seconds before a ball dies of old age
 const BALL_IDLE_TIME = 4;        // on a hit, idle timer resets to max(remaining, this)
 const BALL_HITS      = 10;       // block hits before a ball is spent
@@ -152,6 +154,8 @@ let blocks, balls, tokens, particles, floaters;
 let ballCount, round, score, phase;   // phase: 'aiming' | 'flying' | 'over'
 let launcherX, aimX, aimY;
 let launchTimer, ballsLaunched, launchesQueued;
+let carriedBalls = 0;                     // unfired balls saved for the next volley (♻ KEEP)
+let lockedAngle = -Math.PI / 2;           // aim frozen at press (🎯 LOCK)
 let time = 0, lastEventTime = 0, rowDebt = 0;
 let clearAt = null;                       // time the board became clear (null = not)
 let shiftOffset = 0;                      // visual: remaining px of the wall-shift slide
@@ -164,6 +168,7 @@ function reset() {
   phase = "aiming";
   launcherX = W / 2; aimX = W / 2; aimY = 100;
   launchTimer = 0; ballsLaunched = 0; launchesQueued = 0;
+  carriedBalls = 0; lockedAngle = -Math.PI / 2;
   lastEventTime = 0; rowDebt = 0; clearAt = null;
   for (let r = 0; r < START_ROWS; r++) spawnRow(r);
   round = 1;
@@ -225,11 +230,13 @@ function unlockAudio() {
 }
 
 // persisted user preferences
-const settings = { sound: true, volume: 0.7, mixAudio: false };
+const settings = { sound: true, volume: 0.7, mixAudio: false, retain: false, staticAim: false };
 try {
   settings.sound    = localStorage.getItem("bs_sound") !== "0";
   settings.volume   = Math.min(1, Math.max(0, parseFloat(localStorage.getItem("bs_vol")) || 0.7));
   settings.mixAudio = localStorage.getItem("bs_mix") === "1";
+  settings.retain   = localStorage.getItem("bs_retain") === "1";
+  settings.staticAim = localStorage.getItem("bs_static") === "1";
 } catch (e) { /* storage unavailable - defaults */ }
 
 function beep(freq, dur = 0.05, vol = 0.08, type = "square") {
@@ -250,12 +257,16 @@ const muteBtn  = document.getElementById("muteBtn");
 const volSlider = document.getElementById("volSlider");
 const volLabel  = document.getElementById("volLabel");
 const mixBtn   = document.getElementById("mixBtn");
+const retainBtn = document.getElementById("retainBtn");
+const staticBtn = document.getElementById("staticBtn");
 
 function refreshControls() {
   muteBtn.textContent = settings.sound ? "🔊" : "🔇";
   volSlider.value = Math.round(settings.volume * 100);
   volLabel.textContent = Math.round(settings.volume * 100) + "%";
   mixBtn.textContent = settings.mixAudio ? "🎵 MIX" : "🎵 SOLO";
+  retainBtn.textContent = settings.retain ? "♻ KEEP" : "♻ LOSE";
+  staticBtn.textContent = settings.staticAim ? "🎯 LOCK" : "🎯 FREE";
 }
 
 muteBtn.addEventListener("click", () => {
@@ -274,6 +285,24 @@ volSlider.addEventListener("input", () => {
 volSlider.addEventListener("change", () => {
   unlockAudio();
   beep(660, 0.08, 0.12, "triangle");   // preview tick at the new volume
+});
+
+function persistSetting(key, val) {
+  try { localStorage.setItem(key, val ? "1" : "0"); } catch (e) {}
+}
+
+retainBtn.addEventListener("click", () => {
+  settings.retain = !settings.retain;
+  persistSetting("bs_retain", settings.retain);
+  refreshControls();
+  if (settings.sound) beep(settings.retain ? 660 : 330, 0.08, 0.12, "triangle");
+});
+
+staticBtn.addEventListener("click", () => {
+  settings.staticAim = !settings.staticAim;
+  persistSetting("bs_static", settings.staticAim);
+  refreshControls();
+  if (settings.sound) beep(settings.staticAim ? 660 : 330, 0.08, 0.12, "triangle");
 });
 
 mixBtn.addEventListener("click", () => {
@@ -307,7 +336,7 @@ function persistRun() {
   if (phase === "over") return;
   saveJSON(SAVE_KEY, {
     v: SAVE_VERSION, round, score, ballCount, rowDebt, launcherX,
-    lastPopX, lastPopY,
+    lastPopX, lastPopY, carriedBalls,
     blocks: blocks.map(b => ({ ...b })),
     tokens: tokens.map(t => ({ x: t.x, y: t.y })),
   });
@@ -320,6 +349,7 @@ function tryResume() {
   }
   round = s.round; score = s.score; ballCount = s.ballCount;
   rowDebt = s.rowDebt || 0; launcherX = s.launcherX ?? W / 2;
+  carriedBalls = s.carriedBalls || 0;
   lastPopX = s.lastPopX ?? W / 2; lastPopY = s.lastPopY ?? GRID_Y + CELL_H * 2;
   blocks = s.blocks;
   tokens = (s.tokens || []).map(t => ({ x: t.x, y: t.y, phase: 0 }));
@@ -330,7 +360,10 @@ function tryResume() {
 
 // record a finished run in the local top-10; returns nothing, stores overlay data
 function recordRun() {
-  const entry = { score, round, date: new Date().toISOString().slice(0, 10) };
+  // m = bit flags of the rules toggles the run used (1 = ♻ KEEP, 2 = 🎯 LOCK),
+  // so leaderboard entries stay comparable at a glance
+  const m = (settings.retain ? 1 : 0) | (settings.staticAim ? 2 : 0);
+  const entry = { score, round, date: new Date().toISOString().slice(0, 10), m };
   const list = loadJSON(SCORES_KEY) || [];
   list.push(entry);
   list.sort((a, b) => b.score - a.score);
@@ -371,18 +404,27 @@ function aimAngle() {
   return Math.max(-Math.PI + AIM_CONE, Math.min(-AIM_CONE, a));
 }
 
+// the angle balls actually fire at: with 🎯 LOCK the aim is frozen at the
+// moment the volley started (the launcher slider still moves, but the
+// direction was already decided)
+function fireAngle() {
+  return settings.staticAim && phase === "flying" ? lockedAngle : aimAngle();
+}
+
 function startLaunch() {
   phase = "flying";
   ballsLaunched = 0;
-  launchesQueued = ballCount;
+  launchesQueued = ballCount + carriedBalls;   // ♻ KEEP: saved balls join in
+  carriedBalls = 0;
+  lockedAngle = aimAngle();                    // frozen here when 🎯 LOCK is on
   launchTimer = 0;
   lastEventTime = time;
 }
 
 function fireOneBall() {
   // live aim: each ball fires toward wherever the pointer is right now,
-  // so a big volley becomes a steerable stream
-  const a = aimAngle();
+  // so a big volley becomes a steerable stream (🎯 LOCK freezes it instead)
+  const a = fireAngle();
   if (balls.length >= MAX_BALLS) return;
   balls.push({ x: launcherX, y: LAUNCH_Y - BALL_R,
                vx: Math.cos(a) * BALL_SPEED, vy: Math.sin(a) * BALL_SPEED,
@@ -393,6 +435,13 @@ function fireOneBall() {
 function endRoundEarly() {
   // make it obvious when this fires (e.g. an accidental button tap)
   floatText(W / 2, H / 2 - 60, "ROUND ENDED", "#fd5");
+  // ♻ KEEP: balls that never left the launcher wait for the next volley
+  // (balls already in flight are gone). Only reachable via an early end -
+  // a natural round end has nothing left in the queue.
+  if (settings.retain && launchesQueued > 0) {
+    carriedBalls = launchesQueued;
+    floatText(W / 2, H / 2 - 30, `+${carriedBalls} saved`, "#7df");
+  }
   balls = [];
   launchesQueued = 0;
   endRound();
@@ -638,9 +687,11 @@ function drawAimPreview() {
   // show while aiming, and while a volley is still streaming out
   const streaming = phase === "flying" && launchesQueued > 0;
   if (phase !== "aiming" && !streaming) return;
+  const locked = settings.staticAim && streaming;
   const dx = aimX - launcherX, dy = aimY - LAUNCH_Y;
-  if (dy >= -10) return;                        // must aim upward
-  const a = aimAngle();
+  // with a locked aim the direction is already decided - no pointer check
+  if (!locked && dy >= -10) return;
+  const a = locked ? lockedAngle : aimAngle();
   let x = launcherX, y = LAUNCH_Y, vx = Math.cos(a), vy = Math.sin(a);
 
   ctx.fillStyle = "rgba(255,255,255,0.35)";
@@ -678,11 +729,20 @@ function draw() {
   ctx.fillStyle = "#667";
   ctx.font = "11px system-ui";
   ctx.fillText(`v${VERSION}`, W - 16, 60);   // below the volley bar (y 40-45)
-  ctx.fillStyle = "#eee";
+  // active rules toggles, so a glance tells you which game you're playing
+  if (settings.retain || settings.staticAim) {
+    const tags = [settings.retain && "KEEP", settings.staticAim && "LOCK"]
+      .filter(Boolean).join(" ");
+    ctx.fillStyle = "#7a8";
+    ctx.textAlign = "left";
+    ctx.fillText(tags, 16, 60);
+    ctx.fillStyle = "#eee";
+  }
 
   // volley indicator: full when aiming, drains as the stream fires
+  // (can exceed ballCount when ♻ KEEP saved balls joined - clamp the bar)
   if (phase !== "over") {
-    const frac = phase === "flying" ? launchesQueued / ballCount : 1;
+    const frac = Math.min(1, phase === "flying" ? launchesQueued / ballCount : 1);
     const bw = WALL_R - GRID_X, bx = GRID_X, by = 40, bh = 5;
     ctx.fillStyle = "rgba(255,255,255,0.08)";
     ctx.beginPath();
@@ -788,11 +848,14 @@ function draw() {
   }
   ctx.globalAlpha = 1;
 
-  // "End round" button: always visible and always usable while balls are in
-  // flight (tap it, or press P). Brightens when the round has stalled.
-  if (phase === "flying") {
+  // "End / Skip" button: ALWAYS visible and usable. In flight it ends the
+  // round (tap, or P); while aiming it skips the round without firing - the
+  // wall still shifts down and new blocks spawn, so skipping raises the
+  // stakes. Brightens when the round has stalled.
+  if (phase === "flying" || phase === "aiming") {
     const b = ENDROUND_BTN;
-    const stalled = balls.length > 0 && time - lastEventTime > STALL_TIMEOUT;
+    const stalled = phase === "flying" && balls.length > 0 &&
+                    time - lastEventTime > STALL_TIMEOUT;
     ctx.fillStyle = stalled ? "rgba(255,255,255,0.22)" : "rgba(255,255,255,0.08)";
     ctx.beginPath();
     ctx.roundRect(b.x, b.y, b.w, b.h, 6);
@@ -802,7 +865,7 @@ function draw() {
     ctx.fillStyle = "rgba(255,255,255,0.85)";
     ctx.font = "12px system-ui";
     ctx.textAlign = "center";
-    ctx.fillText("End (P)", b.x + b.w / 2, b.y + b.h / 2 + 4);
+    ctx.fillText(phase === "flying" ? "End (P)" : "Skip ▶", b.x + b.w / 2, b.y + b.h / 2 + 4);
   }
 
   // board-cleared celebration (balls still in flight)
@@ -825,7 +888,7 @@ function draw() {
     ctx.font = "bold 36px system-ui";
     ctx.fillText("GAME OVER", W / 2, H / 2 - 60);
     ctx.font = "20px system-ui";
-    ctx.fillText(`Score: ${score}   Round: ${round}`, W / 2, H / 2 - 24);
+    ctx.fillText(`Score: ${score}${lastRun.entry.m ? "*" : ""}   Round: ${round}`, W / 2, H / 2 - 24);
     if (lastRun) {
       ctx.font = "bold 15px system-ui";
       ctx.fillStyle = "#fd5";
@@ -840,8 +903,14 @@ function draw() {
                      e.round === lastRun.entry.round &&
                      e.date === lastRun.entry.date;
         ctx.fillStyle = mine ? "#fd5" : "#aaa";
-        ctx.fillText(`${i + 1}.   ${e.score}   (round ${e.round})`, W / 2, H / 2 + 74 + i * 20);
+        ctx.fillText(`${i + 1}.   ${e.score}${e.m ? "*" : ""}   (round ${e.round})`, W / 2, H / 2 + 74 + i * 20);
       });
+      if (lastRun.top.some(e => e.m)) {
+        ctx.font = "12px system-ui";
+        ctx.fillStyle = "#777";
+        ctx.fillText("* played with modified rules (keep balls / locked aim)",
+                     W / 2, H / 2 + 176);
+      }
     }
     ctx.font = "16px system-ui";
     ctx.fillStyle = "#aaa";
@@ -870,13 +939,16 @@ canvas.addEventListener("pointerdown", e => {
   unlockAudio();
   const p = pointerPos(e);
   if (phase === "over") { reset(); return; }
-  // "End round" button (touch equivalent of the P key) - always usable
-  if (phase === "flying") {
+  // "End / Skip" button (touch equivalent of the P key) - always usable:
+  // ends the round in flight, skips the round while aiming
+  if (phase === "flying" || phase === "aiming") {
     if (p.x >= ENDROUND_BTN.x && p.x <= ENDROUND_BTN.x + ENDROUND_BTN.w &&
         p.y >= ENDROUND_BTN.y && p.y <= ENDROUND_BTN.y + ENDROUND_BTN.h) {
       endRoundEarly();
       return;
     }
+  }
+  if (phase === "flying") {
     // mid-stream: bottom strip moves the launcher, above the line re-grabs steering
     if (p.y > LAUNCH_Y - 12) {
       sliderPointer = e.pointerId;

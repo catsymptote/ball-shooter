@@ -59,6 +59,11 @@ pixels or resize. `resize()` recomputes on window resize/orientationchange.
 - **tokens** (★ bonus): pulsing gold, 15% drop on pop + guaranteed on full
   board clear. While `blocks.length === 0` they are **dormant** (balls pass
   through) so a clear never wastes them; they ride the wall shift down.
+- **carriedBalls**: unfired volley balls saved for the next round when
+  `settings.retain` (♻ KEEP) is on. Added to the next `startLaunch`
+  (`launchesQueued = ballCount + carriedBalls`); only ever set by
+  `endRoundEarly` — a natural round end has an empty queue by definition.
+  Saved/restored in the run snapshot.
 - **particles, floaters:** cosmetic.
 
 ### Round transitions (`endRound`)
@@ -83,8 +88,28 @@ fresh red one" illusion — fixed in v1.7.5. Blocks are only ever created in
 ### Board-clear
 When `blocks.length === 0`: celebration text + guaranteed token, but the round
 still ends the normal way (all balls gone). No timers. `endRoundEarly()`
-(P / End button) is gated: refuses while `launchesQueued > 0` ("Finish the
-stream first!") and flashes "ROUND ENDED" when it fires.
+(P / End button) discards in-flight balls (saving the queue if ♻ KEEP is on)
+and flashes "ROUND ENDED" when it fires.
+
+### Rules toggles (settings.retain / settings.staticAim)
+Two independent on/off toggles in the top bar, changeable **anytime** (even
+mid-stream), persisted as `bs_retain` / `bs_static`. They are rules modifiers,
+not modes — leaderboard entries record them as a bit flag `m` (1 = retain,
+2 = static aim) shown as an asterisk on the game-over screen.
+- **♻ KEEP (`settings.retain`):** ending a round early keeps the unfired
+  balls (`carriedBalls = launchesQueued`) and adds them to the next volley.
+  Balls already in flight are lost, as usual.
+- **🎯 LOCK (`settings.staticAim`):** the aim is frozen at the moment the
+  volley starts (`lockedAngle` captured in `startLaunch`); all balls of the
+  volley fire at that exact angle, no steering. `fireAngle()` is the single
+  source of truth for what the balls (and the aim preview) use. The launcher
+  slider stays movable mid-stream — only the direction is locked. Toggling
+  LOCK on mid-stream freezes remaining balls at the press-time angle; off
+  returns to live steering.
+- The volley indicator can exceed `ballCount` with kept balls; it is clamped
+  for drawing.
+- Active toggles are shown as small "KEEP"/"LOCK" text in the HUD (top-left,
+  under the score) so you always know which game you're playing.
 
 ### Audio
 WebAudio beeps (`beep(freq, dur, vol, type)`), gated by `settings.sound` and
@@ -103,10 +128,13 @@ Impact pitch rises with block wear (`1 - hp/hp0`), duller for spent balls.
 - pointerdown in bottom strip (`y > LAUNCH_Y - 12`) during aiming **or flying**:
   launcher slider drag (the launcher can be moved mid-stream — it is read at
   each ball's fire moment).
+- The End/Skip button (`ENDROUND_BTN`, bottom-right) hit-tests on pointerdown
+  in BOTH phases: flying = end the round early, aiming = skip the round
+  (straight to `endRound` via `endRoundEarly` — wall shifts down, new blocks
+  spawn, so repeated taps raise the stakes). It is always drawn (label
+  "End (P)" in flight, "Skip ▶" while aiming); a stall brightens it.
 - Mouse always steers on hover. `heldKeys` set drives ←/→ at 340 px/s (also
-  during flight).
-- The "End (P)" button (`ENDROUND_BTN`, bottom-right, always visible and
-  always usable during flight) hit-tests on pointerdown; a stall brightens it.
+  during flight). P key: flying = end round early, aiming = skip round.
 
 ## Tunables (const block, top of file)
 

@@ -16,8 +16,8 @@ No install, no build, no dependencies — the whole game is one file
 | Fire | **Press** above the launch line — the volley starts immediately | — |
 | Steer the stream | Keep holding and drag; release and press again to re-grab (while balls remain to fire) | Move the mouse |
 | Move launcher | Drag the slider below the launch line — works during the stream too | ← / → (also during the stream) |
-| End round early | Tap **End (P)** button (bottom-right, always visible during flight) | P |
-| Skip a round (add rows, raise difficulty) | — | P while aiming |
+| End round early | Tap **End (P)** button (bottom-right, always visible) | P |
+| Skip a round (add rows, raise difficulty) | Tap **Skip ▶** button (bottom-right, always visible — tap repeatedly to skip several) | P while aiming |
 | Restart | — | R |
 
 ## Rules
@@ -42,6 +42,18 @@ The bar above the game has a 🔊/🔇 sound toggle and a volume slider (both
 remembered). The 🎵 **SOLO/MIX** button chooses how sound integrates with the
 phone: SOLO plays over the silent switch but pauses background music; MIX
 lets your music keep playing but obeys the silent switch.
+
+Two rule toggles (also remembered, changeable anytime — even mid-stream):
+
+- ♻ **KEEP/LOSE** — when a round ends early, KEEP saves the balls that hadn't
+  fired yet and adds them to your next volley. Balls already in flight are
+  still lost.
+- 🎯 **LOCK/FREE** — LOCK freezes the aim at the moment you press: the whole
+  volley fires at that exact angle with no steering. The launcher slider
+  still works mid-stream; only the direction is locked.
+
+When either is on, the HUD shows small KEEP/LOCK tags, and leaderboard runs
+played with modified rules get an asterisk (*) on the game-over screen.
 
 ## Saving
 
