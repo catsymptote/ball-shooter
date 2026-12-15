@@ -113,8 +113,9 @@ not modes — leaderboard entries record them as a bit flag `m` (1 = retain,
   slider stays movable mid-stream — only the direction is locked. Toggling
   LOCK on mid-stream freezes remaining balls at the press-time angle; off
   returns to live steering.
-- The volley indicator can exceed `ballCount` with kept balls; it is clamped
-  for drawing.
+- The volley indicator drains as a fraction of the **current volley**
+  (`ballsLaunched + launchesQueued`), so a banked ♻ KEEP volley - which is
+  bigger than `ballCount` - drains all the way to empty.
 - Active toggles are shown as small "KEEP"/"LOCK" text in the HUD (top-left,
   under the score) so you always know which game you're playing.
 

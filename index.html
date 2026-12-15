@@ -113,7 +113,7 @@ const MAX_EXTRA_ROWS = 5;        // most catch-up rows a single round can add
 const EXTRA_HP_MULT  = 0.5;      // catch-up rows on an EMPTY board: HP multiplier
 const EXTRA_SPREAD_MULT = 1.5;   // ...and HP-spread multiplier (more variability)
 const HP_SPREAD      = 0.35;     // how fast the HP range widens per round
-const VERSION        = "1.11.1";  // shown in the HUD so deployed updates are visible
+const VERSION        = "1.11.2";  // shown in the HUD so deployed updates are visible
 const BALL_LIFETIME  = 10;       // seconds before a ball dies of old age
 const BALL_IDLE_TIME = 4;        // on a hit, idle timer resets to max(remaining, this)
 const BALL_HITS      = 10;       // block hits before a ball is spent
@@ -762,10 +762,12 @@ function draw() {
     ctx.fillStyle = "#eee";
   }
 
-  // volley indicator: full when aiming, drains as the stream fires
-  // (can exceed ballCount when ♻ KEEP saved balls joined - clamp the bar)
+  // volley indicator: full when aiming, drains as the stream fires.
+  // Fraction of THIS volley (fired + still queued), not of ballCount - a
+  // banked ♻ KEEP volley is bigger than ballCount and must drain to empty.
   if (phase !== "over") {
-    const frac = Math.min(1, phase === "flying" ? launchesQueued / ballCount : 1);
+    const total = ballsLaunched + launchesQueued;
+    const frac = phase === "flying" && total > 0 ? launchesQueued / total : 1;
     const bw = WALL_R - GRID_X, bx = GRID_X, by = 48, bh = 5;
     ctx.fillStyle = "rgba(255,255,255,0.08)";
     ctx.beginPath();
