@@ -15,9 +15,9 @@ No install, no build, no dependencies — the whole game is one file
 |---|---|---|
 | Fire | **Press** above the launch line — the volley starts immediately | — |
 | Steer the stream | Keep holding and drag; release and press again to re-grab (while balls remain to fire) | Move the mouse |
-| Move launcher | Drag the slider below the launch line — works during the stream too | ← / → (also during the stream) |
-| End round early | Tap **End (P)** button (bottom-right, always visible) | P |
-| Skip a round (add rows, raise difficulty) | Tap **Skip ▶** button (bottom-right, always visible — tap repeatedly to skip several) | P while aiming |
+| Move launcher | Drag the slider below the launch line — works during the stream too | ← / → or A / D (also during the stream) |
+| End round early | Tap **End (P)** button (top-right, always visible) | P |
+| Skip a round (add rows, raise difficulty) | Tap **Skip ▶** button (top-right, always visible — tap repeatedly to skip several) | P while aiming |
 | Restart | — | R |
 
 ## Rules
@@ -27,11 +27,12 @@ No install, no build, no dependencies — the whole game is one file
 - ~15% of popped blocks leave a ★ bonus; a ball touching it bursts extra balls
   in all directions. Burst strength grows with the round. Clearing the whole
   board guarantees one, and unused bonuses survive to the next round.
-- A new row slides in each round (two per round from round 15). If the board
-  gets sparse, extra catch-up rows are added — on a very empty board these are
-  **weaker and more numerous** (same total HP, more variety); a nearly full
-  board just gets the normal rows. Block HP grows and its spread widens as
-  rounds progress.
+- A new row slides in each round — two per round from round 15, but only while
+  the board is sparse (under 2/3 full); a crowded wall goes back to one row.
+  If the board gets sparse, extra catch-up rows are added — on a very empty
+  board these are **weaker and more numerous** (same total HP, more variety);
+  a nearly full board just gets the normal rows. Block HP grows and its
+  spread widens as rounds progress.
 - Balls die of old age (10 s), after 4 s without hitting anything (once they
   have hit something), or after 10 block hits ("SPENT").
 - Game over when a block reaches the launch line.
@@ -46,8 +47,10 @@ lets your music keep playing but obeys the silent switch.
 Two rule toggles (also remembered, changeable anytime — even mid-stream):
 
 - ♻ **KEEP/LOSE** — when a round ends early, KEEP saves the balls that hadn't
-  fired yet and adds them to your next volley. Balls already in flight are
-  still lost.
+  fired yet and adds them to your next volley. Skipping a round you never
+  fired banks the whole volley — skip N rounds in a row and your next shot
+  has N+1 times the balls (while the wall creeps one step closer each skip).
+  Balls already in flight are still lost.
 - 🎯 **LOCK/FREE** — LOCK freezes the aim at the moment you press: the whole
   volley fires at that exact angle with no steering. The launcher slider
   still works mid-stream; only the direction is locked.

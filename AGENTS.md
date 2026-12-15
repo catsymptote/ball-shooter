@@ -68,7 +68,8 @@ pixels or resize. `resize()` recomputes on window resize/orientationchange.
 
 ### Round transitions (`endRound`)
 1. `round++`; reset `clearAt`.
-2. Shift all blocks/tokens down `rowsToAdd` (1, or 2 from `TWO_ROW_ROUND`).
+2. Shift all blocks/tokens down `rowsToAdd` (1, or 2 from `TWO_ROW_ROUND` when
+   the board is sparse — see step 3).
 3. **Top-up (catch-up):** `rowDebt` accumulator (fractional rows carry over).
    Normal rows spawn at screen-top rows `0..rowsToAdd-1` (always free — old
    blocks were shifted past them); **extra catch-up rows stack directly above
@@ -76,7 +77,10 @@ pixels or resize. `resize()` recomputes on window resize/orientationchange.
    rows trade HP for count based on board emptiness (`emptyFrac`): on an
    empty board they spawn with HP × `EXTRA_HP_MULT` (0.5) and spread ×
    `EXTRA_SPREAD_MULT` (1.5) — same total HP, more/weaker/more-varied blocks.
-   A nearly full board gets no extras (condensed).
+   A nearly full board gets no extras (condensed). `rowsToAdd` is 2 only while
+   the board is sparser than `TWO_ROW_FULLFRAC` (occupied rows < 2/3 of
+   `TARGET_ROWS`) and `round >= TWO_ROW_ROUND`; a crowded wall goes back to
+   1 row per round.
 4. Game-over check, then `phase = 'aiming'`.
 
 **CRITICAL (bug history):** never spawn a block into a cell that may already
@@ -96,9 +100,12 @@ Two independent on/off toggles in the top bar, changeable **anytime** (even
 mid-stream), persisted as `bs_retain` / `bs_static`. They are rules modifiers,
 not modes — leaderboard entries record them as a bit flag `m` (1 = retain,
 2 = static aim) shown as an asterisk on the game-over screen.
-- **♻ KEEP (`settings.retain`):** ending a round early keeps the unfired
-  balls (`carriedBalls = launchesQueued`) and adds them to the next volley.
-  Balls already in flight are lost, as usual.
+- **♻ KEEP (`settings.retain`):** ending a round early keeps balls that never
+  left the launcher (`carriedBalls += ...`) and adds them to the next volley.
+  Mid-stream that's whatever is still queued (`launchesQueued`); skipping a
+  round you never fired (phase still `aiming`) banks the **whole volley**
+  (`ballCount`) — N skipped rounds = N+1 volleys' worth of balls, paid for by
+  the wall creeping closer each skip. Balls already in flight are lost.
 - **🎯 LOCK (`settings.staticAim`):** the aim is frozen at the moment the
   volley starts (`lockedAngle` captured in `startLaunch`); all balls of the
   volley fire at that exact angle, no steering. `fireAngle()` is the single
@@ -128,13 +135,16 @@ Impact pitch rises with block wear (`1 - hp/hp0`), duller for spent balls.
 - pointerdown in bottom strip (`y > LAUNCH_Y - 12`) during aiming **or flying**:
   launcher slider drag (the launcher can be moved mid-stream — it is read at
   each ball's fire moment).
-- The End/Skip button (`ENDROUND_BTN`, bottom-right) hit-tests on pointerdown
-  in BOTH phases: flying = end the round early, aiming = skip the round
-  (straight to `endRound` via `endRoundEarly` — wall shifts down, new blocks
-  spawn, so repeated taps raise the stakes). It is always drawn (label
-  "End (P)" in flight, "Skip ▶" while aiming); a stall brightens it.
+- The End/Skip button (`ENDROUND_BTN`, top-right, 100×32 — moved off the
+  bottom strip so it can't collide with the launcher slider) hit-tests on
+  pointerdown in BOTH phases: flying = end the round early, aiming = skip the
+  round (wall shifts down, new blocks spawn, so repeated taps raise the
+  stakes). It is always drawn (label "End (P)" in flight, "Skip ▶" while
+  aiming); a stall brightens it.
 - Mouse always steers on hover. `heldKeys` set drives ←/→ at 340 px/s (also
-  during flight). P key: flying = end round early, aiming = skip round.
+  during flight); A/D are normalized onto the arrows at keydown AND keyup.
+  P key: flying = end round early, aiming = skip round (both via
+  `endRoundEarly`, so ♻ KEEP banks balls in either phase).
 
 ## Tunables (const block, top of file)
 
@@ -144,7 +154,7 @@ Impact pitch rises with block wear (`1 - hp/hp0`), duller for spent balls.
 | `HP_GROWTH` / `HP_SPREAD` | HP center per round; spread growth (triangular distribution around center) |
 | `TARGET_ROWS` / `MAX_EXTRA_ROWS` | catch-up: occupied-row level the game maintains; max extra rows/round |
 | `EXTRA_HP_MULT` / `EXTRA_SPREAD_MULT` | catch-up rows on an empty board: HP ×0.5, spread ×1.5 (full board = ×1) |
-| `TWO_ROW_ROUND` | round from which 2 rows shift in per round |
+| `TWO_ROW_ROUND` / `TWO_ROW_FULLFRAC` | round from which 2 rows shift in per round — but only while occupied rows < `TWO_ROW_FULLFRAC` × `TARGET_ROWS`; a 2/3-full board goes back to 1 row |
 | `START_ROWS` | rows at run start (no catch-up) |
 | `BALL_SPEED` / `LAUNCH_STAGGER` | px/s; ms between balls (steering window = count × stagger) |
 | `BALL_LIFETIME` / `BALL_IDLE_TIME` / `BALL_HITS` | ball age cap; idle-after-hit timer; hits before "SPENT" |

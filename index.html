@@ -103,14 +103,17 @@ const BONUS_BALLS_GROWTH = 0.5;  // burst balls added per round
 const BONUS_BALLS_MAX = 40;      // cap for the burst size
 const BONUS_R        = 13;       // bonus token radius
 const MAX_BALLS      = 250;      // hard cap for performance sanity
-const TWO_ROW_ROUND  = 15;       // from this round on, 2 rows slide in per round
+const TWO_ROW_ROUND  = 15;       // from this round on, 2 rows slide in per round...
+const TWO_ROW_FULLFRAC = 2 / 3;  // ...but only while the board is sparser than this
+                                 // (occupied rows / TARGET_ROWS); a crowded wall
+                                 // goes back to 1 row per round
 const START_ROWS     = 4;        // rows of blocks at the start of a run
 const TARGET_ROWS    = 8;        // occupied-row level the game tries to maintain
 const MAX_EXTRA_ROWS = 5;        // most catch-up rows a single round can add
 const EXTRA_HP_MULT  = 0.5;      // catch-up rows on an EMPTY board: HP multiplier
 const EXTRA_SPREAD_MULT = 1.5;   // ...and HP-spread multiplier (more variability)
 const HP_SPREAD      = 0.35;     // how fast the HP range widens per round
-const VERSION        = "1.10.0";  // shown in the HUD so deployed updates are visible
+const VERSION        = "1.11.0";  // shown in the HUD so deployed updates are visible
 const BALL_LIFETIME  = 10;       // seconds before a ball dies of old age
 const BALL_IDLE_TIME = 4;        // on a hit, idle timer resets to max(remaining, this)
 const BALL_HITS      = 10;       // block hits before a ball is spent
@@ -145,7 +148,9 @@ resize();
 const GRID_X   = (W - COLS * CELL_W) / 2;
 const GRID_Y   = 70;              // top of the grid area
 const LAUNCH_Y = H - 80;          // the launch / collect line
-const ENDROUND_BTN = { x: W - 16 - 84, y: LAUNCH_Y + 8, w: 84, h: 26 };
+// End / Skip button, top-right (thumb-reachable, never collides with the
+// launcher slider at the bottom)
+const ENDROUND_BTN = { x: W - 12 - 100, y: 8, w: 100, h: 32 };
 const WALL_L   = GRID_X;
 const WALL_R   = GRID_X + COLS * CELL_W;
 
@@ -435,12 +440,16 @@ function fireOneBall() {
 function endRoundEarly() {
   // make it obvious when this fires (e.g. an accidental button tap)
   floatText(W / 2, H / 2 - 60, "ROUND ENDED", "#fd5");
-  // ♻ KEEP: balls that never left the launcher wait for the next volley
-  // (balls already in flight are gone). Only reachable via an early end -
-  // a natural round end has nothing left in the queue.
-  if (settings.retain && launchesQueued > 0) {
-    carriedBalls = launchesQueued;
-    floatText(W / 2, H / 2 - 30, `+${carriedBalls} saved`, "#7df");
+  // ♻ KEEP: balls that never left the launcher wait for the next volley.
+  // Mid-stream that's whatever is still queued; skipping a round you never
+  // fired banks the whole volley (so N skipped rounds = N+1 volleys' worth
+  // of balls - paid for by the wall creeping closer each skip).
+  if (settings.retain) {
+    const save = phase === "aiming" ? ballCount : launchesQueued;
+    if (save > 0) {
+      carriedBalls += save;
+      floatText(W / 2, H / 2 - 30, `+${save} saved`, "#7df");
+    }
   }
   balls = [];
   launchesQueued = 0;
@@ -450,7 +459,12 @@ function endRoundEarly() {
 function endRound() {
   round++;
   clearAt = null;
-  const rowsToAdd = round >= TWO_ROW_ROUND ? 2 : 1;
+  // occupied-row count before the shift (shifting doesn't change it):
+  // a sparse board slides in 2 rows per round (after TWO_ROW_ROUND), a
+  // crowded one goes back to 1
+  const occupied = new Set(blocks.map(b => b.row)).size;
+  const rowsToAdd =
+    round >= TWO_ROW_ROUND && occupied < TARGET_ROWS * TWO_ROW_FULLFRAC ? 2 : 1;
 
   // shift everything down (tokens ride along with the wall)
   for (const b of blocks) b.row += rowsToAdd;
@@ -462,7 +476,6 @@ function endRound() {
   // block: overlapping blocks hide each other, and when the top one pops the
   // hidden one is revealed - which looked like a popped block "turning into"
   // a fresh one.
-  const occupied = new Set(blocks.map(b => b.row)).size;
   const emptyFrac = Math.max(0, (TARGET_ROWS - occupied) / TARGET_ROWS);
   rowDebt += rowsToAdd + emptyFrac * MAX_EXTRA_ROWS;
   const newRows = Math.floor(rowDebt);
@@ -725,17 +738,17 @@ function draw() {
   ctx.textAlign = "center";
   ctx.fillText(`Round ${round}`, W / 2, 28);
   ctx.textAlign = "right";
-  ctx.fillText(`Best: ${bestScore}`, W - 16, 28);
+  ctx.fillText(`Best: ${bestScore}`, ENDROUND_BTN.x - 10, 28);  // left of the End/Skip button
   ctx.fillStyle = "#667";
   ctx.font = "11px system-ui";
-  ctx.fillText(`v${VERSION}`, W - 16, 60);   // below the volley bar (y 40-45)
+  ctx.fillText(`v${VERSION}`, W - 16, 66);   // below the volley bar (y 48-53)
   // active rules toggles, so a glance tells you which game you're playing
   if (settings.retain || settings.staticAim) {
     const tags = [settings.retain && "KEEP", settings.staticAim && "LOCK"]
       .filter(Boolean).join(" ");
     ctx.fillStyle = "#7a8";
     ctx.textAlign = "left";
-    ctx.fillText(tags, 16, 60);
+    ctx.fillText(tags, 16, 66);
     ctx.fillStyle = "#eee";
   }
 
@@ -743,7 +756,7 @@ function draw() {
   // (can exceed ballCount when ♻ KEEP saved balls joined - clamp the bar)
   if (phase !== "over") {
     const frac = Math.min(1, phase === "flying" ? launchesQueued / ballCount : 1);
-    const bw = WALL_R - GRID_X, bx = GRID_X, by = 40, bh = 5;
+    const bw = WALL_R - GRID_X, bx = GRID_X, by = 48, bh = 5;
     ctx.fillStyle = "rgba(255,255,255,0.08)";
     ctx.beginPath();
     ctx.roundRect(bx, by, bw, bh, 3);
@@ -998,17 +1011,24 @@ document.addEventListener("visibilitychange", () => {
 window.addEventListener("keydown", e => {
   unlockAudio();
   if (e.key === "p" || e.key === "P") {
-    if (phase === "flying") endRoundEarly();       // end the round early
-    else if (phase === "aiming") endRound();       // level skip: add rows now
+    endRoundEarly();   // flying: end the round early / aiming: skip the round
   } else if (e.key === "r" || e.key === "R") {
     reset();
-  } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+  } else if (e.key === "ArrowLeft" || e.key === "ArrowRight" ||
+             e.key === "a" || e.key === "A" || e.key === "d" || e.key === "D") {
     e.preventDefault();                    // keep the page from scrolling
-    heldKeys.add(e.key);
+    // WASD normalized onto the arrow keys (A/D steer the launcher)
+    heldKeys.add(e.key === "a" || e.key === "A" ? "ArrowLeft" :
+                 e.key === "d" || e.key === "D" ? "ArrowRight" : e.key);
   }
 });
 
-window.addEventListener("keyup", e => heldKeys.delete(e.key));
+window.addEventListener("keyup", e => {
+  // same normalization as keydown, so releasing A stops exactly what A started
+  const k = e.key === "a" || e.key === "A" ? "ArrowLeft" :
+            e.key === "d" || e.key === "D" ? "ArrowRight" : e.key;
+  heldKeys.delete(k);
+});
 window.addEventListener("blur", () => heldKeys.clear());
 
 // ------------------------------- main loop -------------------------------
