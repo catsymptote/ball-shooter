@@ -174,7 +174,9 @@ Impact pitch rises with block wear (`1 - hp/hp0`), duller for spent balls.
 - **Update AGENTS.md and README.md in the same commit** whenever a change
   affects behavior, controls, rules, or tunables — AGENTS.md for mechanics/
   architecture, README.md for anything a player would notice.
-- `score === ballCount - 1` always (both +1 per pop) — HUD shows only Score.
+- `score === ballCount - 1` always (both +1 per pop). HUD shows Score, Balls
+  (= `ballCount + carriedBalls`, i.e. what the next volley would fire) and
+  Round in one left-aligned cluster; Best sits right, next to End/Skip.
 - Paul tests on Mac (mouse + touchscreen laptop) and iPhone webapp; changes
   should be usable one-handed on a phone.
 

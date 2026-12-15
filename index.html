@@ -113,7 +113,7 @@ const MAX_EXTRA_ROWS = 5;        // most catch-up rows a single round can add
 const EXTRA_HP_MULT  = 0.5;      // catch-up rows on an EMPTY board: HP multiplier
 const EXTRA_SPREAD_MULT = 1.5;   // ...and HP-spread multiplier (more variability)
 const HP_SPREAD      = 0.35;     // how fast the HP range widens per round
-const VERSION        = "1.11.0";  // shown in the HUD so deployed updates are visible
+const VERSION        = "1.11.1";  // shown in the HUD so deployed updates are visible
 const BALL_LIFETIME  = 10;       // seconds before a ball dies of old age
 const BALL_IDLE_TIME = 4;        // on a hit, idle timer resets to max(remaining, this)
 const BALL_HITS      = 10;       // block hits before a ball is spent
@@ -731,12 +731,22 @@ function draw() {
   ctx.clearRect(0, 0, W, H);
 
   // HUD
-  ctx.fillStyle = "#eee";
+  // left cluster, laid out sequentially so the counters sit close together:
+  // Score (pops), Balls (what your next volley would be - banked ♻ KEEP balls
+  // included), Round. Best sits alone on the right, next to the End/Skip button.
   ctx.font = "bold 16px system-ui";
   ctx.textAlign = "left";
-  ctx.fillText(`Score: ${score}`, 16, 28);   // score == ballCount - 1, so Balls is redundant
-  ctx.textAlign = "center";
-  ctx.fillText(`Round ${round}`, W / 2, 28);
+  let hx = 16;
+  for (const [label, val, col] of [
+    ["Score:", score, "#eee"],
+    ["Balls:", ballCount + carriedBalls, "#7df"],
+    ["Round:", round, "#eee"],
+  ]) {
+    ctx.fillStyle = col;
+    const s = `${label} ${val}`;
+    ctx.fillText(s, hx, 28);
+    hx += ctx.measureText(s).width + 18;
+  }
   ctx.textAlign = "right";
   ctx.fillText(`Best: ${bestScore}`, ENDROUND_BTN.x - 10, 28);  // left of the End/Skip button
   ctx.fillStyle = "#667";

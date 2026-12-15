@@ -23,7 +23,9 @@ No install, no build, no dependencies — the whole game is one file
 ## Rules
 
 - Each ball hit deals 1 damage; a block pops when its counter reaches 0.
-- Every pop gives +1 permanent ball (Score and ball count are the same thing).
+- Every pop gives +1 permanent ball. The HUD tracks both: **Score** (pops)
+  and **Balls** (what your next volley would be, banked ♻ KEEP balls
+  included).
 - ~15% of popped blocks leave a ★ bonus; a ball touching it bursts extra balls
   in all directions. Burst strength grows with the round. Clearing the whole
   board guarantees one, and unused bonuses survive to the next round.
