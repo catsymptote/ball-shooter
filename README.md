@@ -15,6 +15,7 @@ No install, no build, no dependencies — the whole game is one file
 |---|---|---|
 | Fire | **Press** above the launch line — the volley starts immediately | — |
 | Steer the stream | Keep holding and drag; release and press again to re-grab (while balls remain to fire) | Move the mouse |
+| Pause / resume the stream | With ⏯ HOLD on: release pauses, press above the line resumes | Same |
 | Move launcher | Drag the slider below the launch line — works during the stream too | ← / → or A / D (also during the stream) |
 | End round early | Tap **End (P)** button (top-right, always visible) | P |
 | Skip a round (add rows, raise difficulty) | Tap **Skip ▶** button (top-right, always visible — tap repeatedly to skip several) | P while aiming |

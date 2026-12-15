@@ -45,6 +45,8 @@ pixels or resize. `resize()` recomputes on window resize/orientationchange.
   moment → the volley is a steerable stream. Pointer can release and re-press
   to re-grab steering while `launchesQueued > 0`. Round ends only when
   `balls.length === 0 && launchesQueued === 0` (or via early end).
+  Exceptions from the rules toggles: 🎯 LOCK freezes the angle at press,
+  ⏯ HOLD makes release pause the stream (see Rules toggles).
 
 ### Entities
 - **blocks:** `{col, row, hp, hp0}`. `hp0` = starting HP (used by impact-pitch
@@ -95,11 +97,12 @@ still ends the normal way (all balls gone). No timers. `endRoundEarly()`
 (P / End button) discards in-flight balls (saving the queue if ♻ KEEP is on)
 and flashes "ROUND ENDED" when it fires.
 
-### Rules toggles (settings.retain / settings.staticAim)
-Two independent on/off toggles in the top bar, changeable **anytime** (even
-mid-stream), persisted as `bs_retain` / `bs_static`. They are rules modifiers,
-not modes — leaderboard entries record them as a bit flag `m` (1 = retain,
-2 = static aim) shown as an asterisk on the game-over screen.
+### Rules toggles (settings.retain / settings.staticAim / settings.hold)
+Three independent on/off toggles in the top bar, changeable **anytime** (even
+mid-stream), persisted as `bs_retain` / `bs_static` / `bs_hold`. They are
+rules modifiers, not modes — leaderboard entries record them as a bit flag
+`m` (1 = retain, 2 = static aim, 4 = hold) shown as an asterisk on the
+game-over screen.
 - **♻ KEEP (`settings.retain`):** ending a round early keeps balls that never
   left the launcher (`carriedBalls += ...`) and adds them to the next volley.
   Mid-stream that's whatever is still queued (`launchesQueued`); skipping a
@@ -123,8 +126,8 @@ not modes — leaderboard entries record them as a bit flag `m` (1 = retain,
 - The volley indicator drains as a fraction of the **current volley**
   (`ballsLaunched + launchesQueued`), so a banked ♻ KEEP volley - which is
   bigger than `ballCount` - drains all the way to empty.
-- Active toggles are shown as small "KEEP"/"LOCK" text in the HUD (top-left,
-  under the score) so you always know which game you're playing.
+- Active toggles are shown as small "KEEP"/"LOCK"/"HOLD" text in the HUD
+  (top-left, under the counters) so you always know which game you're playing.
 
 ### Audio
 WebAudio beeps (`beep(freq, dur, vol, type)`), gated by `settings.sound` and
@@ -137,7 +140,8 @@ music, obeys silent switch) — toggled by the 🎵 SOLO/MIX button (`bs_mix`).
 Impact pitch rises with block wear (`1 - hp/hp0`), duller for spent balls.
 
 ### Input (Pointer Events — mouse and touch unified)
-- pointerdown above line: aim + `startLaunch()` (press = fire, release ≠ stop).
+- pointerdown above line: aim + `startLaunch()` (press = fire; with ⏯ HOLD,
+  release pauses and re-press resumes — see Rules toggles).
 - pointerdown during flying above line while balls remain queued: re-grab
   steering.
 - pointerdown in bottom strip (`y > LAUNCH_Y - 12`) during aiming **or flying**:
