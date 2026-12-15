@@ -34,9 +34,11 @@
   #bar {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 0.625em;
     color: #99a;
-    font-size: 13px;
+    /* Everything in the bar is em-sized; resize() rescales this font so the
+       whole row fits the canvas width (shrinks on phones, 16px on desktop). */
+    font-size: 16px;
     user-select: none;
     -webkit-user-select: none;
   }
@@ -45,13 +47,16 @@
     color: #ccc;
     border: 1px solid #333;
     border-radius: 6px;
-    font-size: 16px;
+    font-size: 1em;
     line-height: 1;
-    padding: 4px 10px;
+    padding: 0.25em 0.625em;
     cursor: pointer;
   }
+  #bar span {
+    font-size: 0.8em;
+  }
   #bar input[type=range] {
-    width: 120px;
+    width: 7.5em;
     accent-color: #7df;
   }
   canvas {
@@ -114,7 +119,7 @@ const MAX_EXTRA_ROWS = 5;        // most catch-up rows a single round can add
 const EXTRA_HP_MULT  = 0.5;      // catch-up rows on an EMPTY board: HP multiplier
 const EXTRA_SPREAD_MULT = 1.5;   // ...and HP-spread multiplier (more variability)
 const HP_SPREAD      = 0.35;     // how fast the HP range widens per round
-const VERSION        = "1.12.0";  // shown in the HUD so deployed updates are visible
+const VERSION        = "1.12.1";  // shown in the HUD so deployed updates are visible
 const BALL_LIFETIME  = 10;       // seconds before a ball dies of old age
 const BALL_IDLE_TIME = 4;        // on a hit, idle timer resets to max(remaining, this)
 const BALL_HITS      = 10;       // block hits before a ball is spent
@@ -129,12 +134,29 @@ let viewScale = 1;
 // Render at full device resolution: the backing store is sized to the CSS
 // size times devicePixelRatio, and everything is drawn through a transform,
 // so game logic stays in clean 480x640 coordinates.
+// The top bar is fully em-sized, so scaling its font scales the whole row.
+// Measured once at natural size (16px), the bar's width vs the canvas width
+// gives the exact scale factor that makes it fit narrow (phone) screens.
+function fitBar(targetW) {
+  const bar = document.getElementById("bar");
+  if (!bar) return;
+  bar.style.fontSize = "16px";                     // natural size to measure at
+  const natW = bar.scrollWidth;
+  bar.style.fontSize = Math.min(16, 16 * targetW / natW).toFixed(2) + "px";
+}
+
 function resize() {
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
   const bar = document.getElementById("bar");
-  const barH = bar ? bar.offsetHeight + 6 : 0;      // + flex gap
-  const availW = window.innerWidth, availH = window.innerHeight - barH;
-  const cssW = Math.min(availW, availH * VIEW_W / VIEW_H);
+  // Fit the bar first (using the current bar height as the estimate), then
+  // re-measure: shrinking the font only frees vertical space, so the second
+  // pass can only make the canvas bigger - never overflow the window.
+  let barH = bar ? bar.offsetHeight + 6 : 0;      // + flex gap
+  let availH = window.innerHeight - barH;
+  if (bar) fitBar(Math.min(window.innerWidth, availH * VIEW_W / VIEW_H) - 2);
+  barH = bar ? bar.offsetHeight + 6 : 0;
+  availH = window.innerHeight - barH;
+  const cssW = Math.min(window.innerWidth, availH * VIEW_W / VIEW_H);
   const cssH = cssW * VIEW_H / VIEW_W;
   canvas.style.width  = cssW + "px";
   canvas.style.height = cssH + "px";

@@ -42,7 +42,10 @@ No install, no build, no dependencies — the whole game is one file
 
 ## Settings
 
-The bar above the game has a 🔊/🔇 sound toggle and a volume slider (both
+The bar above the game (sound toggle, volume slider, SOLO/MIX, and the rule
+toggles) scales itself to the screen width — on a phone everything shrinks
+proportionally so the whole row always fits. It has a 🔊/🔇 sound toggle and
+a volume slider (both
 remembered). The 🎵 **SOLO/MIX** button chooses how sound integrates with the
 phone: SOLO plays over the silent switch but pauses background music; MIX
 lets your music keep playing but obeys the silent switch.

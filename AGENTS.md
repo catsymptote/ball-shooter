@@ -129,6 +129,15 @@ game-over screen.
 - Active toggles are shown as small "KEEP"/"LOCK"/"HOLD" text in the HUD
   (top-left, under the counters) so you always know which game you're playing.
 
+### Top bar (HTML, above the canvas)
+All sizes in `#bar` are em-based (buttons, paddings, gaps, slider width), so
+scaling the bar's font-size scales the whole row. `fitBar()` (called from
+`resize()`) measures the bar at its natural 16px size and rescales the font so
+the row fits the canvas width — full size on desktop, proportionally shrunk on
+phones. resize() fits the bar *before* computing the canvas size (the bar's
+height feeds the available-height calculation); shrinking only frees vertical
+space, so the two-pass sizing can't overflow the window.
+
 ### Audio
 WebAudio beeps (`beep(freq, dur, vol, type)`), gated by `settings.sound` and
 scaled by `settings.volume` (persisted in localStorage: `bs_sound`, `bs_vol`,
